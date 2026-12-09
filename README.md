@@ -10,7 +10,7 @@ An interactive offline-first English learning & audio-book reader for Android, b
   - Automatic sentence highlighting & smart auto-scroll ("Follow audio").
   - **Interactive Sync Mode**: Tap *Mark Sentence* in real time while listening to generate exact sentence timestamps (with Undo and `.srt` export).
   - **Sentence Repeat & Shadowing Pause**: Loop a single sentence or insert automatic 1.5s / 3s pauses after every sentence to practice speaking aloud.
-  - **Pitch-Preserved Speed & Sleep Timer**: `0.5x`–`2.0x` playback with background lock-screen controls (`MediaSessionService`).
+  - **Pitch-Preserved Speed & Sleep Timer**: `0.5x`–`2.0x` playback with automatic Android audio-focus handling.
   - **Reading Themes**: Sky, Paper (Sepia), and Dark mode with customizable font size and Serif/Sans typography.
 - **Tap-to-Translate & Vocabulary Bank**:
   - Tap any word in a sentence for instant TTS pronunciation, phonetics, English definition, and Arabic translation (with offline cache).
@@ -20,9 +20,9 @@ An interactive offline-first English learning & audio-book reader for Android, b
 
 ## Download APK on Mobile via GitHub
 
-1. Push this repository to GitHub.
-2. Open the **Actions** tab on GitHub and select **Build JY Story Android APK**.
-3. Download the **JY-Story-Android-APK** artifact and install the `.apk` on your Android device (or push a tag like `v1.0.0` to publish it under **Releases**).
+1. Push this repository to GitHub (`main` branch).
+2. GitHub Actions automatically builds and publishes **`JY-Story.apk`** to the **Releases** section (`JY Story (Latest)`).
+3. Open **Releases** on your mobile browser and tap **`JY-Story.apk`** to download and install.
 
 ## Local Build
 
