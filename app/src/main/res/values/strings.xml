@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">JY Story</string>
+    <string name="tab_library">Library</string>
+    <string name="tab_reader">Reader</string>
+    <string name="tab_words">Words</string>
+    <string name="tab_practice">Practice</string>
+    <string name="action_add_chapter">Add chapter</string>
+    <string name="action_sync">Sync</string>
+    <string name="action_resync">Re-sync</string>
+    <string name="action_follow_audio">Follow audio</string>
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_done">Done</string>
+    <string name="action_undo">Undo</string>
+    <string name="empty_library_title">Ready to read?</string>
+    <string name="empty_library_subtitle">Add a chapter with its audio and text (TXT, PDF, or SRT/VTT/LRC subtitles) to start listening and reading.</string>
+</resources>

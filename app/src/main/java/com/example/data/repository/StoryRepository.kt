@@ -1,0 +1,305 @@
+package com.example.data.repository
+
+import android.content.Context
+import android.net.Uri
+import com.example.data.local.ChapterDao
+import com.example.data.local.ChapterEntity
+import com.example.data.local.DictionaryCacheEntity
+import com.example.data.local.ReaderPreferences
+import com.example.data.local.ReaderSettings
+import com.example.data.local.SavedWordEntity
+import com.example.data.local.StoryDao
+import com.example.data.local.StoryEntity
+import com.example.data.local.StoryWithChapters
+import com.example.data.local.WordDao
+import com.example.data.remote.DictionaryApiService
+import com.example.data.remote.MyMemoryTranslateService
+import com.example.data.remote.WordLookupResult
+import com.example.domain.BackupSerializer
+import com.example.domain.SubtitleAndPdfImporter
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import java.io.File
+import java.util.Locale
+import java.util.UUID
+
+class StoryRepository(
+    private val context: Context,
+    private val storyDao: StoryDao,
+    private val chapterDao: ChapterDao,
+    private val wordDao: WordDao,
+    private val dictionaryApi: DictionaryApiService,
+    private val translateApi: MyMemoryTranslateService,
+    val preferences: ReaderPreferences,
+) {
+    val storiesWithChapters: Flow<List<StoryWithChapters>> = storyDao.observeStoriesWithChapters()
+    val savedWords: Flow<List<SavedWordEntity>> = wordDao.observeSavedWords()
+    val settings: Flow<ReaderSettings> = preferences.settingsFlow
+
+    fun observeChapter(chapterId: String): Flow<ChapterEntity?> = chapterDao.observeChapter(chapterId)
+
+    suspend fun getChapter(chapterId: String): ChapterEntity? = chapterDao.getChapterById(chapterId)
+
+    suspend fun getStory(storyId: String): StoryEntity? = storyDao.getStoryById(storyId)
+
+    suspend fun toggleStoryExpanded(storyId: String, expanded: Boolean) {
+        storyDao.setExpanded(storyId, expanded)
+    }
+
+    suspend fun renameStory(storyId: String, newTitle: String) {
+        val trimmed = newTitle.trim()
+        if (trimmed.isNotEmpty()) {
+            storyDao.renameStory(storyId, trimmed)
+        }
+    }
+
+    suspend fun deleteStory(storyId: String) {
+        val chapters = chapterDao.getChaptersForStory(storyId)
+        chapters.forEach { deleteAudioFile(it.audioPath) }
+        storyDao.deleteStoryById(storyId)
+    }
+
+    suspend fun addChapter(
+        storyTitleInput: String,
+        chapterNameInput: String,
+        text: String,
+        isLineMode: Boolean,
+        syncedTimesMs: Map<Int, Long>?,
+        audioUri: Uri?,
+    ): Result<Pair<StoryEntity, ChapterEntity>> = runCatching {
+        val title = storyTitleInput.trim().ifEmpty { "New Story" }
+        val existingStory = storyDao.findStoryByTitle(title)
+        val story = existingStory ?: StoryEntity(
+            id = UUID.randomUUID().toString().take(8),
+            title = title,
+            colorIndex = storyDao.getAllStories().size,
+            isExpanded = true,
+        ).also { storyDao.insertStory(it) }
+
+        val existingChapters = chapterDao.getChaptersForStory(story.id)
+        val chapterId = UUID.randomUUID().toString().take(8)
+        val chapterName = chapterNameInput.trim().ifEmpty { "Chapter ${existingChapters.size + 1}" }
+
+        val audioPath = if (audioUri != null) {
+            SubtitleAndPdfImporter.copyAudioToAppStorage(context, audioUri, chapterId).getOrThrow()
+        } else {
+            null
+        }
+
+        val chapter = ChapterEntity(
+            id = chapterId,
+            storyId = story.id,
+            name = chapterName,
+            orderIndex = existingChapters.size,
+            text = text.trim(),
+            audioPath = audioPath,
+            isLineMode = isLineMode,
+            syncedTimesJson = BackupSerializer.encodeTimesMap(syncedTimesMs),
+        )
+        chapterDao.insertChapter(chapter)
+        storyDao.setExpanded(story.id, true)
+        preferences.setLastOpened(story.id, chapter.id)
+        story to chapter
+    }
+
+    suspend fun updateChapter(
+        chapterId: String,
+        newName: String,
+        newText: String,
+        newIsLineMode: Boolean?,
+        newSyncedTimesMs: Map<Int, Long>?,
+        newAudioUri: Uri?,
+        clearTimestampsIfTextChanged: Boolean,
+    ): Result<ChapterEntity> = runCatching {
+        val current = chapterDao.getChapterById(chapterId)
+            ?: throw IllegalStateException("Chapter not found")
+        val textChanged = newText.trim() != current.text.trim()
+        val updatedAudioPath = if (newAudioUri != null) {
+            deleteAudioFile(current.audioPath)
+            SubtitleAndPdfImporter.copyAudioToAppStorage(context, newAudioUri, chapterId).getOrThrow()
+        } else {
+            current.audioPath
+        }
+
+        val updatedSyncedJson = when {
+            newSyncedTimesMs != null -> BackupSerializer.encodeTimesMap(newSyncedTimesMs)
+            textChanged && clearTimestampsIfTextChanged -> null
+            else -> current.syncedTimesJson
+        }
+
+        val updated = current.copy(
+            name = newName.trim().ifEmpty { current.name },
+            text = newText.trim(),
+            audioPath = updatedAudioPath,
+            isLineMode = newIsLineMode ?: current.isLineMode,
+            syncedTimesJson = updatedSyncedJson,
+            lastPositionMs = if (newAudioUri != null) 0L else current.lastPositionMs,
+            updatedAt = System.currentTimeMillis(),
+        )
+        chapterDao.updateChapter(updated)
+        updated
+    }
+
+    suspend fun deleteChapter(chapter: ChapterEntity) {
+        deleteAudioFile(chapter.audioPath)
+        chapterDao.deleteChapterById(chapter.id)
+        val remaining = chapterDao.getChaptersForStory(chapter.storyId)
+        if (remaining.isEmpty()) {
+            storyDao.deleteStoryById(chapter.storyId)
+        }
+    }
+
+    suspend fun saveChapterSyncedTimes(chapterId: String, syncedTimes: Map<Int, Long>?) {
+        chapterDao.updateSyncedTimes(chapterId, BackupSerializer.encodeTimesMap(syncedTimes))
+    }
+
+    suspend fun savePlaybackProgress(chapterId: String, positionMs: Long, durationMs: Long) {
+        chapterDao.updatePlaybackProgress(chapterId, positionMs, durationMs)
+    }
+
+    suspend fun saveScrollIndex(chapterId: String, scrollIndex: Int) {
+        chapterDao.updateScrollIndex(chapterId, scrollIndex)
+    }
+
+    suspend fun getNextChapter(storyId: String, currentChapterId: String): ChapterEntity? {
+        val chapters = chapterDao.getChaptersForStory(storyId)
+        val idx = chapters.indexOfFirst { it.id == currentChapterId }
+        return if (idx >= 0 && idx + 1 < chapters.size) chapters[idx + 1] else null
+    }
+
+    suspend fun lookupWord(rawWord: String): WordLookupResult = coroutineScope {
+        val clean = rawWord.trim()
+        val lower = clean.lowercase(Locale.US)
+
+        val saved = wordDao.findSavedWord(clean)
+        if (saved != null && (!saved.arabicMeaning.isNullOrBlank() || !saved.englishDefinition.isNullOrBlank())) {
+            return@coroutineScope WordLookupResult(
+                word = clean,
+                phonetic = saved.phonetic,
+                partOfSpeech = saved.partOfSpeech,
+                englishDefinition = saved.englishDefinition,
+                exampleSentence = saved.exampleSentence,
+                arabicMeaning = saved.arabicMeaning,
+                fromCache = true,
+            )
+        }
+
+        val cached = wordDao.getCachedWord(lower)
+        if (cached != null && (!cached.arabicMeaning.isNullOrBlank() || !cached.englishDefinition.isNullOrBlank())) {
+            return@coroutineScope WordLookupResult(
+                word = clean,
+                phonetic = cached.phonetic,
+                partOfSpeech = cached.partOfSpeech,
+                englishDefinition = cached.englishDefinition,
+                exampleSentence = cached.exampleSentence,
+                arabicMeaning = cached.arabicMeaning,
+                fromCache = true,
+            )
+        }
+
+        val dictDeferred = async {
+            runCatching { dictionaryApi.lookupWord(lower) }.getOrNull()?.firstOrNull()
+        }
+        val arDeferred = async {
+            runCatching { translateApi.translateEnToAr(lower) }.getOrNull()?.responseData?.translatedText
+                ?.takeIf { text ->
+                    text.isNotBlank() &&
+                        !text.equals(lower, ignoreCase = true) &&
+                        !text.contains("MYMEMORY", ignoreCase = true) &&
+                        !text.contains("QUERY LENGTH", ignoreCase = true)
+                }
+        }
+
+        val dictEntry = dictDeferred.await()
+        val arabic = arDeferred.await()
+
+        val phonetic = dictEntry?.phonetic?.takeIf { it.isNotBlank() }
+            ?: dictEntry?.phonetics?.firstNotNullOfOrNull { it.text?.takeIf { t -> t.isNotBlank() } }
+        val firstMeaning = dictEntry?.meanings?.firstOrNull()
+        val firstDef = firstMeaning?.definitions?.firstOrNull()
+
+        val result = WordLookupResult(
+            word = clean,
+            phonetic = phonetic,
+            partOfSpeech = firstMeaning?.partOfSpeech,
+            englishDefinition = firstDef?.definition,
+            exampleSentence = firstDef?.example,
+            arabicMeaning = arabic,
+            fromCache = false,
+        )
+
+        if (!result.arabicMeaning.isNullOrBlank() || !result.englishDefinition.isNullOrBlank()) {
+            wordDao.cacheWord(
+                DictionaryCacheEntity(
+                    wordLower = lower,
+                    arabicMeaning = result.arabicMeaning,
+                    englishDefinition = result.englishDefinition,
+                    partOfSpeech = result.partOfSpeech,
+                    phonetic = result.phonetic,
+                    exampleSentence = result.exampleSentence,
+                ),
+            )
+        }
+        result
+    }
+
+    suspend fun saveOrUpdateWord(
+        word: String,
+        lookup: WordLookupResult?,
+        contextSentence: String?,
+        storyTitle: String?,
+    ) {
+        val existing = wordDao.findSavedWord(word)
+        wordDao.upsertWord(
+            SavedWordEntity(
+                word = existing?.word ?: word,
+                arabicMeaning = lookup?.arabicMeaning ?: existing?.arabicMeaning,
+                englishDefinition = lookup?.englishDefinition ?: existing?.englishDefinition,
+                partOfSpeech = lookup?.partOfSpeech ?: existing?.partOfSpeech,
+                phonetic = lookup?.phonetic ?: existing?.phonetic,
+                exampleSentence = lookup?.exampleSentence ?: existing?.exampleSentence,
+                contextSentence = contextSentence ?: existing?.contextSentence,
+                storyTitle = storyTitle ?: existing?.storyTitle,
+                masteryLevel = existing?.masteryLevel ?: 0,
+                savedAt = existing?.savedAt ?: System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    suspend fun removeSavedWord(word: String) {
+        wordDao.deleteWord(word)
+    }
+
+    suspend fun updateWordMastery(word: String, level: Int) {
+        wordDao.updateMasteryLevel(word, level.coerceIn(0, 2))
+    }
+
+    suspend fun exportAllBackupJson(): String {
+        val stories = storyDao.getAllStories()
+        val chapters = chapterDao.getAllChapters()
+        val words = wordDao.getAllSavedWords()
+        return BackupSerializer.exportFullBackupJson(stories, chapters, words)
+    }
+
+    suspend fun exportSavedWordsTxt(): String {
+        return BackupSerializer.exportWordsAsTxt(wordDao.getAllSavedWords())
+    }
+
+    suspend fun importBackupJson(rawJson: String): Result<Int> = runCatching {
+        val payload = BackupSerializer.parseBackupJson(rawJson)
+        payload.stories.forEach { storyDao.insertStory(it) }
+        payload.chapters.forEach { chapter ->
+            val existing = chapterDao.getChapterById(chapter.id)
+            chapterDao.insertChapter(chapter.copy(audioPath = existing?.audioPath))
+        }
+        payload.words.forEach { wordDao.upsertWord(it) }
+        payload.chapters.size + payload.words.size
+    }
+
+    private fun deleteAudioFile(path: String?) {
+        if (!path.isNullOrBlank()) {
+            runCatching { File(path).delete() }
+        }
+    }
+}

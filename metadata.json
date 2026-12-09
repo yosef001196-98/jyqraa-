@@ -1,0 +1,6 @@
+{
+  "name": "JY Story",
+  "description": "Learn English with audio stories, synced sentence-by-sentence reading, tap-to-translate dictionary, and vocabulary flashcards.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

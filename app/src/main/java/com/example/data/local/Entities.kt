@@ -1,0 +1,78 @@
+package com.example.data.local
+
+import androidx.room.Embedded
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import androidx.room.Relation
+
+@Entity(tableName = "stories")
+data class StoryEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val colorIndex: Int = 0,
+    val createdAt: Long = System.currentTimeMillis(),
+    val isExpanded: Boolean = true,
+)
+
+@Entity(
+    tableName = "chapters",
+    foreignKeys = [
+        ForeignKey(
+            entity = StoryEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["storyId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("storyId")],
+)
+data class ChapterEntity(
+    @PrimaryKey val id: String,
+    val storyId: String,
+    val name: String,
+    val orderIndex: Int = 0,
+    val text: String,
+    val audioPath: String? = null,
+    val isLineMode: Boolean = false,
+    val syncedTimesJson: String? = null,
+    val lastPositionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val scrollIndex: Int = 0,
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+data class StoryWithChapters(
+    @Embedded val story: StoryEntity,
+    @Relation(
+        parentColumn = "id",
+        entityColumn = "storyId",
+    )
+    val chapters: List<ChapterEntity>,
+)
+
+@Entity(tableName = "saved_words")
+data class SavedWordEntity(
+    @PrimaryKey val word: String,
+    val arabicMeaning: String? = null,
+    val englishDefinition: String? = null,
+    val partOfSpeech: String? = null,
+    val phonetic: String? = null,
+    val exampleSentence: String? = null,
+    val contextSentence: String? = null,
+    val storyTitle: String? = null,
+    val masteryLevel: Int = 0, // 0 = Learning, 1 = Familiar, 2 = Mastered
+    val savedAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "dictionary_cache")
+data class DictionaryCacheEntity(
+    @PrimaryKey val wordLower: String,
+    val arabicMeaning: String? = null,
+    val englishDefinition: String? = null,
+    val partOfSpeech: String? = null,
+    val phonetic: String? = null,
+    val exampleSentence: String? = null,
+    val cachedAt: Long = System.currentTimeMillis(),
+)

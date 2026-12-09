@@ -1,0 +1,798 @@
+package com.example.ui
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.JyStoryApplication
+import com.example.data.local.ChapterEntity
+import com.example.data.local.ReaderSettings
+import com.example.data.local.SavedWordEntity
+import com.example.data.local.StoryEntity
+import com.example.data.local.StoryWithChapters
+import com.example.data.remote.WordLookupResult
+import com.example.data.repository.StoryRepository
+import com.example.domain.BackupSerializer
+import com.example.domain.ImportedTextResult
+import com.example.domain.ParsedSentence
+import com.example.domain.SentenceParser
+import com.example.domain.SubtitleAndPdfImporter
+import com.example.player.AudioController
+import com.example.player.PlayerPlaybackState
+import com.example.player.TtsSpeaker
+import com.example.ui.theme.ReaderThemeMode
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+enum class AppTab {
+    LIBRARY,
+    READER,
+    WORDS,
+    PRACTICE,
+}
+
+data class SyncModeState(
+    val targetSentenceIndex: Int = 0,
+    val markedTimesMs: Map<Int, Long> = emptyMap(),
+)
+
+data class WordSelectionState(
+    val sentenceIndex: Int,
+    val word: String,
+    val charStart: Int,
+    val charEnd: Int,
+    val contextSentence: String,
+    val isLoading: Boolean = true,
+    val lookupResult: WordLookupResult? = null,
+)
+
+data class ReaderUiState(
+    val story: StoryEntity? = null,
+    val chapter: ChapterEntity? = null,
+    val sentences: List<ParsedSentence> = emptyList(),
+    val timingsMs: List<Long> = emptyList(),
+    val currentSentenceIndex: Int = -1,
+    val loopSentence: Boolean = false,
+    val autoFollowAudio: Boolean = true,
+    val syncMode: SyncModeState? = null,
+    val selectedWord: WordSelectionState? = null,
+    val sleepTimerRemainingSec: Int? = null,
+    val isShadowingPausing: Boolean = false,
+)
+
+data class ShareExportPayload(
+    val fileName: String,
+    val mimeType: String,
+    val content: String,
+)
+
+class JyStoryViewModel(
+    private val app: Application,
+    private val repository: StoryRepository,
+    private val audioController: AudioController,
+    private val ttsSpeaker: TtsSpeaker,
+) : AndroidViewModel(app) {
+
+    val stories: StateFlow<List<StoryWithChapters>> = repository.storiesWithChapters
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val savedWords: StateFlow<List<SavedWordEntity>> = repository.savedWords
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val settings: StateFlow<ReaderSettings> = repository.settings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ReaderSettings())
+
+    val playerState: StateFlow<PlayerPlaybackState> = audioController.state
+
+    private val _currentTab = MutableStateFlow(AppTab.LIBRARY)
+    val currentTab: StateFlow<AppTab> = _currentTab.asStateFlow()
+
+    private val _readerState = MutableStateFlow(ReaderUiState())
+    val readerState: StateFlow<ReaderUiState> = _readerState.asStateFlow()
+
+    private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
+
+    private val _shareEvents = MutableSharedFlow<ShareExportPayload>(extraBufferCapacity = 2)
+    val shareEvents: SharedFlow<ShareExportPayload> = _shareEvents.asSharedFlow()
+
+    private var sleepTimerJob: Job? = null
+    private var shadowingJob: Job? = null
+    private var lastSavedProgressAt = 0L
+    private var lastTrackedMinuteAt = System.currentTimeMillis()
+    private var lastShadowedSentenceIdx = -1
+
+    init {
+        observePreferencesAndRestoreLast()
+        observeAudioPlayback()
+        observeChapterCompletion()
+    }
+
+    private fun observePreferencesAndRestoreLast() {
+        viewModelScope.launch {
+            val prefs = repository.settings.first()
+            audioController.setSpeed(prefs.playbackSpeed)
+            val lastChapterId = prefs.lastChapterId
+            val lastStoryId = prefs.lastStoryId
+            if (!lastChapterId.isNullOrBlank() && !lastStoryId.isNullOrBlank()) {
+                val story = repository.getStory(lastStoryId)
+                val chapter = repository.getChapter(lastChapterId)
+                if (story != null && chapter != null) {
+                    openChapterInternal(story, chapter, switchTab = false, autoPlay = false)
+                }
+            }
+        }
+    }
+
+    private fun observeAudioPlayback() {
+        viewModelScope.launch {
+            combine(audioController.state, repository.settings) { player, prefs ->
+                player to prefs
+            }.collect { (player, prefs) ->
+                val state = _readerState.value
+                val chapter = state.chapter ?: return@collect
+
+                val durationMs = if (player.durationMs > 0L) player.durationMs else chapter.durationMs
+                val timings = if (durationMs > 0L && state.timingsMs.isEmpty() && state.sentences.isNotEmpty()) {
+                    SentenceParser.computeSentenceTimingsMs(
+                        sentences = state.sentences,
+                        durationMs = durationMs,
+                        syncedTimesMs = BackupSerializer.decodeTimesMap(chapter.syncedTimesJson),
+                    )
+                } else {
+                    state.timingsMs
+                }
+
+                var updatedSentenceIdx = state.currentSentenceIndex
+                if (timings.isNotEmpty() && player.hasMedia) {
+                    val found = SentenceParser.findSentenceIndexAt(timings, player.currentPositionMs)
+                    if (state.loopSentence && state.currentSentenceIndex >= 0 && player.isPlaying) {
+                        val loopIdx = state.currentSentenceIndex
+                        val loopStart = timings[loopIdx]
+                        val loopEnd = timings.getOrNull(loopIdx + 1) ?: durationMs
+                        if (loopEnd > loopStart + 150L && player.currentPositionMs >= loopEnd - 45L) {
+                            audioController.seekTo(loopStart)
+                            return@collect
+                        }
+                    } else if (
+                        prefs.shadowingPauseMs > 0L &&
+                        state.syncMode == null &&
+                        player.isPlaying &&
+                        found > state.currentSentenceIndex &&
+                        state.currentSentenceIndex >= 0 &&
+                        found != lastShadowedSentenceIdx &&
+                        !state.isShadowingPausing
+                    ) {
+                        lastShadowedSentenceIdx = found
+                        triggerShadowingPause(prefs.shadowingPauseMs, timings.getOrNull(found) ?: player.currentPositionMs)
+                        updatedSentenceIdx = found
+                    } else if (player.isPlaying || player.currentPositionMs > 0L || updatedSentenceIdx < 0) {
+                        updatedSentenceIdx = found
+                    }
+                }
+
+                if (timings !== state.timingsMs || updatedSentenceIdx != state.currentSentenceIndex) {
+                    _readerState.value = state.copy(
+                        timingsMs = timings,
+                        currentSentenceIndex = updatedSentenceIdx,
+                    )
+                }
+
+                if (player.hasMedia && durationMs > 0L) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastSavedProgressAt > 2000L || (!player.isPlaying && player.currentPositionMs > 0L)) {
+                        lastSavedProgressAt = now
+                        repository.savePlaybackProgress(chapter.id, player.currentPositionMs, durationMs)
+                    }
+                    if (player.isPlaying && now - lastTrackedMinuteAt >= 60_000L) {
+                        lastTrackedMinuteAt = now
+                        repository.preferences.incrementListeningMinutes(1)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun triggerShadowingPause(pauseMs: Long, resumePosMs: Long) {
+        shadowingJob?.cancel()
+        shadowingJob = viewModelScope.launch {
+            _readerState.value = _readerState.value.copy(isShadowingPausing = true)
+            audioController.pause()
+            audioController.seekTo(resumePosMs)
+            delay(pauseMs)
+            _readerState.value = _readerState.value.copy(isShadowingPausing = false)
+            audioController.play()
+        }
+    }
+
+    private fun observeChapterCompletion() {
+        viewModelScope.launch {
+            audioController.playbackEnded.collect {
+                val state = _readerState.value
+                val story = state.story ?: return@collect
+                val chapter = state.chapter ?: return@collect
+                if (state.loopSentence) {
+                    val start = state.timingsMs.getOrNull(state.currentSentenceIndex) ?: 0L
+                    audioController.seekTo(start)
+                    audioController.play()
+                    return@collect
+                }
+                repository.savePlaybackProgress(chapter.id, 0L, chapter.durationMs)
+                val next = repository.getNextChapter(story.id, chapter.id)
+                if (next != null && !next.audioPath.isNullOrBlank()) {
+                    _toastEvents.tryEmit("Next: ${next.name}")
+                    openChapterInternal(story, next.copy(lastPositionMs = 0L), switchTab = false, autoPlay = true)
+                }
+            }
+        }
+    }
+
+    fun selectTab(tab: AppTab) {
+        _currentTab.value = tab
+    }
+
+    fun openChapter(story: StoryEntity, chapter: ChapterEntity) {
+        viewModelScope.launch {
+            openChapterInternal(story, chapter, switchTab = true, autoPlay = false)
+        }
+    }
+
+    private suspend fun openChapterInternal(
+        story: StoryEntity,
+        chapter: ChapterEntity,
+        switchTab: Boolean,
+        autoPlay: Boolean,
+    ) {
+        shadowingJob?.cancel()
+        lastShadowedSentenceIdx = -1
+        repository.preferences.setLastOpened(story.id, chapter.id)
+        repository.toggleStoryExpanded(story.id, true)
+
+        val sentences = SentenceParser.splitSentences(chapter.text, chapter.isLineMode)
+        val syncedMap = BackupSerializer.decodeTimesMap(chapter.syncedTimesJson)
+        val timings = if (chapter.durationMs > 0L) {
+            SentenceParser.computeSentenceTimingsMs(sentences, chapter.durationMs, syncedMap)
+        } else {
+            emptyList()
+        }
+
+        val initialIdx = if (timings.isNotEmpty() && chapter.lastPositionMs > 0L) {
+            SentenceParser.findSentenceIndexAt(timings, chapter.lastPositionMs)
+        } else {
+            -1
+        }
+
+        _readerState.value = ReaderUiState(
+            story = story,
+            chapter = chapter,
+            sentences = sentences,
+            timingsMs = timings,
+            currentSentenceIndex = initialIdx,
+            loopSentence = false,
+            autoFollowAudio = true,
+            syncMode = null,
+            selectedWord = null,
+            sleepTimerRemainingSec = _readerState.value.sleepTimerRemainingSec,
+        )
+
+        audioController.loadAudio(
+            audioPath = chapter.audioPath,
+            chapterTitle = chapter.name,
+            storyTitle = story.title,
+            startPositionMs = chapter.lastPositionMs,
+            autoPlay = autoPlay,
+        )
+
+        if (switchTab) {
+            _currentTab.value = AppTab.READER
+        }
+    }
+
+    fun toggleStoryExpanded(storyId: String, expanded: Boolean) {
+        viewModelScope.launch {
+            repository.toggleStoryExpanded(storyId, expanded)
+        }
+    }
+
+    fun renameStory(storyId: String, newTitle: String) {
+        viewModelScope.launch {
+            repository.renameStory(storyId, newTitle)
+            if (_readerState.value.story?.id == storyId) {
+                _readerState.value = _readerState.value.copy(
+                    story = _readerState.value.story?.copy(title = newTitle.trim()),
+                )
+            }
+            _toastEvents.tryEmit("Story updated")
+        }
+    }
+
+    fun deleteStory(storyId: String) {
+        viewModelScope.launch {
+            if (_readerState.value.story?.id == storyId) {
+                audioController.clearMedia()
+                _readerState.value = ReaderUiState()
+                repository.preferences.setLastOpened(null, null)
+            }
+            repository.deleteStory(storyId)
+            _toastEvents.tryEmit("Story deleted")
+        }
+    }
+
+    suspend fun importTextFile(uri: Uri): Result<ImportedTextResult> {
+        return SubtitleAndPdfImporter.importTextDocument(app, uri)
+    }
+
+    fun addChapter(
+        storyTitle: String,
+        chapterName: String,
+        text: String,
+        isLineMode: Boolean,
+        syncedTimesMs: Map<Int, Long>?,
+        audioUri: Uri?,
+        onDone: () -> Unit,
+    ) {
+        if (text.isBlank()) {
+            _toastEvents.tryEmit("Add the story text first")
+            return
+        }
+        viewModelScope.launch {
+            repository.addChapter(
+                storyTitleInput = storyTitle,
+                chapterNameInput = chapterName,
+                text = text,
+                isLineMode = isLineMode,
+                syncedTimesMs = syncedTimesMs,
+                audioUri = audioUri,
+            ).onSuccess { (story, chapter) ->
+                onDone()
+                openChapterInternal(story, chapter, switchTab = true, autoPlay = false)
+                if (chapter.audioPath != null && syncedTimesMs == null) {
+                    _toastEvents.tryEmit("Saved! Tip: tap Sync to match text & audio precisely")
+                } else {
+                    _toastEvents.tryEmit("Chapter saved")
+                }
+            }.onFailure { err ->
+                _toastEvents.tryEmit(err.message ?: "Could not save chapter")
+            }
+        }
+    }
+
+    fun updateChapter(
+        chapterId: String,
+        newName: String,
+        newText: String,
+        newIsLineMode: Boolean?,
+        newSyncedTimesMs: Map<Int, Long>?,
+        newAudioUri: Uri?,
+        onDone: () -> Unit,
+    ) {
+        if (newText.isBlank()) {
+            _toastEvents.tryEmit("Chapter text cannot be empty")
+            return
+        }
+        viewModelScope.launch {
+            repository.updateChapter(
+                chapterId = chapterId,
+                newName = newName,
+                newText = newText,
+                newIsLineMode = newIsLineMode,
+                newSyncedTimesMs = newSyncedTimesMs,
+                newAudioUri = newAudioUri,
+                clearTimestampsIfTextChanged = true,
+            ).onSuccess { updated ->
+                onDone()
+                val activeStory = _readerState.value.story
+                if (_readerState.value.chapter?.id == updated.id && activeStory != null) {
+                    openChapterInternal(activeStory, updated, switchTab = false, autoPlay = false)
+                }
+                _toastEvents.tryEmit("Chapter updated")
+            }.onFailure { err ->
+                _toastEvents.tryEmit(err.message ?: "Could not update chapter")
+            }
+        }
+    }
+
+    fun deleteChapter(chapter: ChapterEntity) {
+        viewModelScope.launch {
+            if (_readerState.value.chapter?.id == chapter.id) {
+                audioController.clearMedia()
+                _readerState.value = ReaderUiState()
+                repository.preferences.setLastOpened(null, null)
+            }
+            repository.deleteChapter(chapter)
+            _toastEvents.tryEmit("Chapter deleted")
+        }
+    }
+
+    // ---- Player Controls ----
+
+    fun togglePlayPause() {
+        shadowingJob?.cancel()
+        _readerState.value = _readerState.value.copy(isShadowingPausing = false)
+        if (!playerState.value.hasMedia) {
+            _toastEvents.tryEmit("This chapter has no audio file")
+            return
+        }
+        audioController.togglePlayPause()
+    }
+
+    fun seekTo(ms: Long) {
+        shadowingJob?.cancel()
+        _readerState.value = _readerState.value.copy(isShadowingPausing = false)
+        audioController.seekTo(ms)
+    }
+
+    fun seekBySeconds(seconds: Int) {
+        if (!playerState.value.hasMedia) return
+        audioController.seekBy(seconds * 1000L)
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        audioController.setSpeed(speed)
+        viewModelScope.launch {
+            repository.preferences.setPlaybackSpeed(speed)
+        }
+    }
+
+    fun setShadowingPause(pauseMs: Long) {
+        viewModelScope.launch {
+            repository.preferences.setShadowingPauseMs(pauseMs)
+            val label = if (pauseMs == 0L) "Off" else "${pauseMs / 1000.0}s"
+            _toastEvents.tryEmit("Shadowing pause: $label")
+        }
+    }
+
+    fun toggleLoopSentence() {
+        val next = !_readerState.value.loopSentence
+        _readerState.value = _readerState.value.copy(loopSentence = next)
+        _toastEvents.tryEmit(if (next) "Repeating current sentence" else "Sentence repeat off")
+    }
+
+    fun setAutoFollow(follow: Boolean) {
+        _readerState.value = _readerState.value.copy(autoFollowAudio = follow)
+    }
+
+    fun selectSentence(index: Int) {
+        val state = _readerState.value
+        if (state.syncMode != null || index !in state.sentences.indices) return
+        val targetMs = state.timingsMs.getOrNull(index)
+        if (targetMs != null && playerState.value.hasMedia) {
+            shadowingJob?.cancel()
+            lastShadowedSentenceIdx = index
+            audioController.seekTo(targetMs)
+            if (!playerState.value.isPlaying) {
+                audioController.play()
+            }
+            _readerState.value = state.copy(
+                currentSentenceIndex = index,
+                autoFollowAudio = true,
+                isShadowingPausing = false,
+            )
+        } else {
+            _readerState.value = state.copy(currentSentenceIndex = index)
+        }
+    }
+
+    fun stepSentence(delta: Int) {
+        val state = _readerState.value
+        if (state.sentences.isEmpty()) return
+        val base = if (state.currentSentenceIndex < 0) (if (delta > 0) -1 else 1) else state.currentSentenceIndex
+        val nextIdx = (base + delta).coerceIn(0, state.sentences.lastIndex)
+        val targetMs = state.timingsMs.getOrNull(nextIdx)
+        if (targetMs != null && playerState.value.hasMedia) {
+            shadowingJob?.cancel()
+            lastShadowedSentenceIdx = nextIdx
+            audioController.seekTo(targetMs)
+        }
+        _readerState.value = state.copy(
+            currentSentenceIndex = nextIdx,
+            autoFollowAudio = true,
+            isShadowingPausing = false,
+        )
+    }
+
+    // ---- Sync Mode ----
+
+    fun startSyncMode() {
+        val state = _readerState.value
+        if (state.chapter == null || !playerState.value.hasMedia) {
+            _toastEvents.tryEmit("Add an audio file to this chapter first")
+            return
+        }
+        _readerState.value = state.copy(
+            loopSentence = false,
+            autoFollowAudio = true,
+            syncMode = SyncModeState(targetSentenceIndex = 0, markedTimesMs = emptyMap()),
+        )
+        audioController.seekTo(0L)
+        audioController.play()
+    }
+
+    fun markSyncSentence() {
+        val state = _readerState.value
+        val sync = state.syncMode ?: return
+        val idx = sync.targetSentenceIndex
+        if (idx >= state.sentences.size) {
+            finishSyncMode(save = true)
+            return
+        }
+        val compensatedMs = (playerState.value.currentPositionMs - 250L).coerceAtLeast(0L)
+        val updatedMap = sync.markedTimesMs + (idx to compensatedMs)
+        val nextIdx = idx + 1
+        if (nextIdx >= state.sentences.size) {
+            _readerState.value = state.copy(syncMode = sync.copy(markedTimesMs = updatedMap))
+            finishSyncMode(save = true)
+        } else {
+            _readerState.value = state.copy(
+                syncMode = SyncModeState(targetSentenceIndex = nextIdx, markedTimesMs = updatedMap),
+            )
+        }
+    }
+
+    fun undoSyncSentence() {
+        val state = _readerState.value
+        val sync = state.syncMode ?: return
+        if (sync.targetSentenceIndex <= 0) return
+        val prevIdx = sync.targetSentenceIndex - 1
+        _readerState.value = state.copy(
+            syncMode = SyncModeState(
+                targetSentenceIndex = prevIdx,
+                markedTimesMs = sync.markedTimesMs - prevIdx,
+            ),
+        )
+    }
+
+    fun finishSyncMode(save: Boolean) {
+        val state = _readerState.value
+        val sync = state.syncMode ?: return
+        val chapter = state.chapter
+        _readerState.value = state.copy(syncMode = null)
+
+        if (save && chapter != null && sync.markedTimesMs.isNotEmpty()) {
+            viewModelScope.launch {
+                repository.saveChapterSyncedTimes(chapter.id, sync.markedTimesMs)
+                val updatedChapter = chapter.copy(syncedTimesJson = BackupSerializer.encodeTimesMap(sync.markedTimesMs))
+                val dur = playerState.value.durationMs.takeIf { it > 0L } ?: updatedChapter.durationMs
+                val newTimings = SentenceParser.computeSentenceTimingsMs(
+                    sentences = state.sentences,
+                    durationMs = dur,
+                    syncedTimesMs = sync.markedTimesMs,
+                )
+                val curIdx = if (newTimings.isNotEmpty()) {
+                    SentenceParser.findSentenceIndexAt(newTimings, playerState.value.currentPositionMs)
+                } else {
+                    state.currentSentenceIndex
+                }
+                _readerState.value = _readerState.value.copy(
+                    chapter = updatedChapter,
+                    timingsMs = newTimings,
+                    currentSentenceIndex = curIdx,
+                )
+                _toastEvents.tryEmit("Sync saved (${sync.markedTimesMs.size} timestamps)")
+            }
+        }
+    }
+
+    // ---- Sleep Timer ----
+
+    fun setSleepTimerMinutes(minutes: Int?) {
+        sleepTimerJob?.cancel()
+        if (minutes == null || minutes <= 0) {
+            _readerState.value = _readerState.value.copy(sleepTimerRemainingSec = null)
+            _toastEvents.tryEmit("Sleep timer cancelled")
+            return
+        }
+        val totalSec = minutes * 60
+        _readerState.value = _readerState.value.copy(sleepTimerRemainingSec = totalSec)
+        _toastEvents.tryEmit("Sleep timer set for $minutes min")
+        sleepTimerJob = viewModelScope.launch {
+            var remaining = totalSec
+            while (remaining > 0) {
+                delay(1000L)
+                remaining--
+                _readerState.value = _readerState.value.copy(sleepTimerRemainingSec = remaining)
+            }
+            audioController.pause()
+            _readerState.value = _readerState.value.copy(sleepTimerRemainingSec = null)
+            _toastEvents.tryEmit("Sleep timer paused audio")
+        }
+    }
+
+    // ---- Word Tap & Vocabulary ----
+
+    fun onWordTapped(
+        sentenceIndex: Int,
+        rawToken: String,
+        charStart: Int,
+        charEnd: Int,
+        sentenceText: String,
+    ) {
+        val cleanWord = SentenceParser.cleanTappedWord(rawToken)
+        if (cleanWord.isEmpty()) return
+
+        ttsSpeaker.speakWord(cleanWord)
+        val initial = WordSelectionState(
+            sentenceIndex = sentenceIndex,
+            word = cleanWord,
+            charStart = charStart,
+            charEnd = charEnd,
+            contextSentence = sentenceText,
+            isLoading = true,
+            lookupResult = null,
+        )
+        _readerState.value = _readerState.value.copy(selectedWord = initial)
+
+        viewModelScope.launch {
+            val result = repository.lookupWord(cleanWord)
+            val currentSel = _readerState.value.selectedWord
+            if (currentSel?.word == cleanWord && currentSel.sentenceIndex == sentenceIndex) {
+                _readerState.value = _readerState.value.copy(
+                    selectedWord = currentSel.copy(isLoading = false, lookupResult = result),
+                )
+            }
+        }
+    }
+
+    fun dismissWordSelection() {
+        _readerState.value = _readerState.value.copy(selectedWord = null)
+    }
+
+    fun pronounceText(text: String) {
+        ttsSpeaker.speakWord(text)
+    }
+
+    fun toggleSaveSelectedWord() {
+        val sel = _readerState.value.selectedWord ?: return
+        val currentlySaved = savedWords.value.any { it.word.equals(sel.word, ignoreCase = true) }
+        viewModelScope.launch {
+            if (currentlySaved) {
+                repository.removeSavedWord(sel.word)
+                _toastEvents.tryEmit("Removed '${sel.word}' from words")
+            } else {
+                repository.saveOrUpdateWord(
+                    word = sel.word,
+                    lookup = sel.lookupResult,
+                    contextSentence = sel.contextSentence,
+                    storyTitle = _readerState.value.story?.title,
+                )
+                _toastEvents.tryEmit("Saved '${sel.word}'")
+            }
+        }
+    }
+
+    fun deleteSavedWord(word: String) {
+        viewModelScope.launch {
+            repository.removeSavedWord(word)
+            _toastEvents.tryEmit("Deleted '$word'")
+        }
+    }
+
+    fun updateWordMastery(word: String, level: Int) {
+        viewModelScope.launch {
+            repository.updateWordMastery(word, level)
+        }
+    }
+
+    // ---- Preferences ----
+
+    fun changeFontSize(deltaSp: Int) {
+        viewModelScope.launch {
+            val next = (settings.value.fontSizeSp + deltaSp).coerceIn(16, 36)
+            repository.preferences.setFontSize(next)
+        }
+    }
+
+    fun setThemeMode(mode: ReaderThemeMode) {
+        viewModelScope.launch {
+            repository.preferences.setThemeMode(mode)
+        }
+    }
+
+    fun setUseSerifFont(useSerif: Boolean) {
+        viewModelScope.launch {
+            repository.preferences.setUseSerif(useSerif)
+        }
+    }
+
+    // ---- Export / Backup ----
+
+    fun exportWordsTxt() {
+        viewModelScope.launch {
+            if (savedWords.value.isEmpty()) {
+                _toastEvents.tryEmit("No saved words to export yet")
+                return@launch
+            }
+            val txt = repository.exportSavedWordsTxt()
+            _shareEvents.tryEmit(
+                ShareExportPayload(
+                    fileName = "jy-words.txt",
+                    mimeType = "text/plain",
+                    content = "\uFEFF$txt",
+                ),
+            )
+        }
+    }
+
+    fun exportChapterSrt() {
+        val state = _readerState.value
+        val chapter = state.chapter ?: return
+        if (state.sentences.isEmpty() || state.timingsMs.isEmpty()) {
+            _toastEvents.tryEmit("Open a chapter with audio to export subtitles")
+            return
+        }
+        val srt = SubtitleAndPdfImporter.exportAsSrt(
+            sentences = state.sentences,
+            timingsMs = state.timingsMs,
+            totalDurationMs = playerState.value.durationMs.takeIf { it > 0L } ?: chapter.durationMs,
+        )
+        val safeName = chapter.name.replace(Regex("""[^A-Za-z0-9_-]+"""), "_").lowercase()
+        _shareEvents.tryEmit(
+            ShareExportPayload(
+                fileName = "${safeName.ifBlank { "chapter" }}.srt",
+                mimeType = "application/x-subrip",
+                content = srt,
+            ),
+        )
+    }
+
+    fun exportLibraryBackup() {
+        viewModelScope.launch {
+            val json = repository.exportAllBackupJson()
+            _shareEvents.tryEmit(
+                ShareExportPayload(
+                    fileName = "jy-story-backup.json",
+                    mimeType = "application/json",
+                    content = json,
+                ),
+            )
+        }
+    }
+
+    fun importLibraryBackup(uri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                val raw = app.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: throw IllegalStateException("Could not read backup file")
+                repository.importBackupJson(raw).getOrThrow()
+            }.onSuccess { count ->
+                _toastEvents.tryEmit("Restored $count items from backup")
+            }.onFailure { err ->
+                _toastEvents.tryEmit(err.message ?: "Invalid backup file")
+            }
+        }
+    }
+
+    override fun onCleared() {
+        sleepTimerJob?.cancel()
+        shadowingJob?.cancel()
+        super.onCleared()
+    }
+
+    companion object {
+        val Factory: ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as JyStoryApplication
+                JyStoryViewModel(
+                    app = app,
+                    repository = app.container.repository,
+                    audioController = app.container.audioController,
+                    ttsSpeaker = app.container.ttsSpeaker,
+                )
+            }
+        }
+    }
+}

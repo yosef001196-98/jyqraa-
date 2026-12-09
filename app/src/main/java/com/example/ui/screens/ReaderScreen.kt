@@ -1,0 +1,637 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FormatSize
+import androidx.compose.material.icons.rounded.LibraryBooks
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Undo
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.local.ReaderSettings
+import com.example.data.local.SavedWordEntity
+import com.example.domain.ParsedSentence
+import com.example.domain.SentenceParser
+import com.example.player.PlayerPlaybackState
+import com.example.ui.ReaderUiState
+import com.example.ui.WordSelectionState
+import com.example.ui.components.AudioPlayerBar
+import com.example.ui.components.WordLookupSheet
+import com.example.ui.theme.InkBlack
+import com.example.ui.theme.LocalJyColors
+import com.example.ui.theme.LoraFontFamily
+import com.example.ui.theme.PlusJakartaSansFontFamily
+import com.example.ui.theme.ReaderThemeMode
+import com.example.ui.theme.SkyBlue
+import com.example.ui.theme.SunYellow
+
+@Composable
+fun ReaderScreen(
+    readerState: ReaderUiState,
+    playerState: PlayerPlaybackState,
+    settings: ReaderSettings,
+    savedWords: List<SavedWordEntity>,
+    onBackToLibrary: () -> Unit,
+    onSelectSentence: (Int) -> Unit,
+    onWordTapped: (Int, String, Int, Int, String) -> Unit,
+    onDismissWord: () -> Unit,
+    onPronounceWord: (String) -> Unit,
+    onToggleSaveSelectedWord: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onSeekTo: (Long) -> Unit,
+    onSeekBySeconds: (Int) -> Unit,
+    onStepSentence: (Int) -> Unit,
+    onToggleLoopSentence: () -> Unit,
+    onSetAutoFollow: (Boolean) -> Unit,
+    onSelectSpeed: (Float) -> Unit,
+    onSelectShadowingPause: (Long) -> Unit,
+    onSelectSleepTimer: (Int?) -> Unit,
+    onStartSync: () -> Unit,
+    onMarkSyncSentence: () -> Unit,
+    onUndoSync: () -> Unit,
+    onFinishSync: (Boolean) -> Unit,
+    onChangeFontSize: (Int) -> Unit,
+    onSetThemeMode: (ReaderThemeMode) -> Unit,
+    onSetUseSerif: (Boolean) -> Unit,
+    onExportSrt: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val jyColors = LocalJyColors.current
+    val listState = rememberLazyListState()
+    var showAppearanceMenu by remember { mutableStateOf(false) }
+
+    val chapter = readerState.chapter
+    val story = readerState.story
+
+    // Detect manual user scroll to pause auto-follow
+    LaunchedEffect(listState.isScrollInProgress, playerState.isPlaying, readerState.syncMode) {
+        if (listState.isScrollInProgress && (playerState.isPlaying || readerState.syncMode != null)) {
+            onSetAutoFollow(false)
+        }
+    }
+
+    // Smooth auto-scroll to active sentence or sync target
+    val scrollTargetIdx = readerState.syncMode?.targetSentenceIndex ?: readerState.currentSentenceIndex
+    LaunchedEffect(scrollTargetIdx, readerState.autoFollowAudio, readerState.syncMode) {
+        if (scrollTargetIdx in readerState.sentences.indices && (readerState.autoFollowAudio || readerState.syncMode != null)) {
+            val visible = listState.layoutInfo.visibleItemsInfo
+            val targetInfo = visible.firstOrNull { it.index == scrollTargetIdx }
+            val viewportHeight = listState.layoutInfo.viewportEndOffset - listState.layoutInfo.viewportStartOffset
+            val needsScroll = targetInfo == null ||
+                targetInfo.offset < viewportHeight / 6 ||
+                targetInfo.offset + targetInfo.size > viewportHeight * 5 / 6
+            if (needsScroll) {
+                listState.animateScrollToItem(
+                    index = scrollTargetIdx,
+                    scrollOffset = -(viewportHeight / 4).coerceAtLeast(0),
+                )
+            }
+        }
+    }
+
+    if (chapter == null || story == null) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .padding(24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.LibraryBooks,
+                    contentDescription = null,
+                    tint = SkyBlue,
+                    modifier = Modifier.size(64.dp),
+                )
+                Text(
+                    text = "No chapter open",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+                Text(
+                    text = "Open a story chapter from your Library to listen and read sentence by sentence.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Button(
+                    onClick = onBackToLibrary,
+                    colors = ButtonDefaults.buttonColors(containerColor = SunYellow, contentColor = InkBlack),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("go_to_library_button"),
+                ) {
+                    Text("Go to Library", fontWeight = FontWeight.ExtraBold)
+                }
+            }
+        }
+        return
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        // Top reader bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = onBackToLibrary,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("reader_back_button"),
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to Library")
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = story.title,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = chapter.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            if (playerState.hasMedia) {
+                Surface(
+                    onClick = {
+                        if (readerState.syncMode != null) onFinishSync(true) else onStartSync()
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (readerState.syncMode != null) SunYellow else MaterialTheme.colorScheme.surface,
+                    contentColor = if (readerState.syncMode != null) InkBlack else MaterialTheme.colorScheme.onSurface,
+                    tonalElevation = 2.dp,
+                    modifier = Modifier
+                        .height(40.dp)
+                        .testTag("sync_mode_button"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(Icons.Rounded.Sync, contentDescription = "Sync text with audio", modifier = Modifier.size(18.dp))
+                        Text(
+                            text = if (readerState.syncMode != null) "Save" else if (!chapter.syncedTimesJson.isNullOrBlank()) "Re-sync" else "Sync",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            }
+
+            Box {
+                IconButton(
+                    onClick = { showAppearanceMenu = true },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("reader_appearance_button"),
+                ) {
+                    Icon(Icons.Rounded.FormatSize, contentDescription = "Reading appearance and export")
+                }
+
+                DropdownMenu(
+                    expanded = showAppearanceMenu,
+                    onDismissRequest = { showAppearanceMenu = false },
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .width(248.dp)
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text("Text Size (${settings.fontSizeSp}sp)", style = MaterialTheme.typography.labelLarge)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = { onChangeFontSize(-2) },
+                                modifier = Modifier.weight(1f),
+                            ) { Text("A−", fontWeight = FontWeight.Bold) }
+                            OutlinedButton(
+                                onClick = { onChangeFontSize(2) },
+                                modifier = Modifier.weight(1f),
+                            ) { Text("A+", fontWeight = FontWeight.Bold) }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("Serif story font", style = MaterialTheme.typography.bodyMedium)
+                            Switch(
+                                checked = settings.useSerifFont,
+                                onCheckedChange = onSetUseSerif,
+                            )
+                        }
+
+                        Text("Theme", style = MaterialTheme.typography.labelLarge)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listOf(
+                                ReaderThemeMode.LIGHT to "Sky",
+                                ReaderThemeMode.SEPIA to "Paper",
+                                ReaderThemeMode.DARK to "Dark",
+                            ).forEach { (mode, label) ->
+                                FilterChip(
+                                    selected = settings.themeMode == mode,
+                                    onClick = { onSetThemeMode(mode) },
+                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+
+                        if (readerState.timingsMs.isNotEmpty()) {
+                            HorizontalDivider()
+                            TextButton(
+                                onClick = {
+                                    showAppearanceMenu = false
+                                    onExportSrt()
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Export Subtitles (.srt)")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Sync banner when active
+        AnimatedVisibility(visible = readerState.syncMode != null) {
+            val sync = readerState.syncMode
+            if (sync != null) {
+                Surface(
+                    color = SunYellow,
+                    contentColor = InkBlack,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Sync Mode · Sentence ${sync.targetSentenceIndex + 1} / ${readerState.sentences.size}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                            Text(
+                                text = "Tap “Mark Sentence” right as the speaker starts the outlined sentence.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        IconButton(onClick = { onFinishSync(false) }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Cancel sync")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Scrollable reading area
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            val readingFontFamily = if (settings.useSerifFont) LoraFontFamily else PlusJakartaSansFontFamily
+            val textStyle = TextStyle(
+                fontFamily = readingFontFamily,
+                fontSize = settings.fontSizeSp.sp,
+                lineHeight = (settings.fontSizeSp * 1.65f).sp,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .widthIn(max = 860.dp)
+                        .fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 14.dp,
+                        end = 14.dp,
+                        top = 8.dp,
+                        bottom = 84.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    itemsIndexed(
+                        items = readerState.sentences,
+                        key = { idx, _ -> idx },
+                    ) { idx, sentence ->
+                        val isCurrent = idx == readerState.currentSentenceIndex
+                        val isSyncTarget = readerState.syncMode?.targetSentenceIndex == idx
+                        val selectedInThisSentence = readerState.selectedWord?.takeIf { it.sentenceIndex == idx }
+
+                        SentenceItemRow(
+                            sentence = sentence,
+                            textStyle = textStyle,
+                            isCurrent = isCurrent,
+                            isSyncTarget = isSyncTarget,
+                            selectedWord = selectedInThisSentence,
+                            highlightColor = jyColors.sentenceHighlight,
+                            accentBarColor = jyColors.accentBar,
+                            selectedWordBg = jyColors.wordSelectedBg,
+                            selectedWordText = jyColors.wordSelectedText,
+                            onTapSentence = { onSelectSentence(idx) },
+                            onTapWord = { rawToken, start, end ->
+                                onWordTapped(idx, rawToken, start, end, sentence.text)
+                            },
+                        )
+                    }
+                }
+            }
+
+            if (!readerState.autoFollowAudio && readerState.syncMode == null && playerState.hasMedia) {
+                ExtendedFloatingActionButton(
+                    onClick = { onSetAutoFollow(true) },
+                    containerColor = SkyBlue,
+                    contentColor = InkBlack,
+                    icon = { Icon(Icons.Rounded.ArrowDownward, contentDescription = null) },
+                    text = { Text("Follow audio", fontWeight = FontWeight.ExtraBold) },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(16.dp)
+                        .testTag("follow_audio_button"),
+                )
+            }
+        }
+
+        // Bottom control surface: either Sync Tap Bar or Audio Player Bar
+        if (readerState.syncMode != null) {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 8.dp,
+                shadowElevation = 10.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(
+                        onClick = onUndoSync,
+                        enabled = readerState.syncMode.targetSentenceIndex > 0,
+                        modifier = Modifier
+                            .height(54.dp)
+                            .testTag("sync_undo_button"),
+                    ) {
+                        Icon(Icons.Rounded.Undo, contentDescription = "Undo last mark")
+                    }
+
+                    Button(
+                        onClick = onMarkSyncSentence,
+                        colors = ButtonDefaults.buttonColors(containerColor = SunYellow, contentColor = InkBlack),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(54.dp)
+                            .testTag("sync_mark_button"),
+                    ) {
+                        Icon(Icons.Rounded.TouchApp, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Mark Sentence", fontWeight = FontWeight.ExtraBold)
+                    }
+
+                    OutlinedButton(
+                        onClick = { onFinishSync(true) },
+                        modifier = Modifier
+                            .height(54.dp)
+                            .testTag("sync_done_button"),
+                    ) {
+                        Text("Done", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        } else {
+            AudioPlayerBar(
+                playerState = playerState,
+                currentSentenceIndex = readerState.currentSentenceIndex,
+                totalSentences = readerState.sentences.size,
+                loopSentence = readerState.loopSentence,
+                shadowingPauseMs = settings.shadowingPauseMs,
+                sleepTimerRemainingSec = readerState.sleepTimerRemainingSec,
+                isShadowingPausing = readerState.isShadowingPausing,
+                onTogglePlayPause = onTogglePlayPause,
+                onSeekTo = onSeekTo,
+                onSeekBySeconds = onSeekBySeconds,
+                onStepSentence = onStepSentence,
+                onToggleLoopSentence = onToggleLoopSentence,
+                onSelectSpeed = onSelectSpeed,
+                onSelectShadowingPause = onSelectShadowingPause,
+                onSelectSleepTimer = onSelectSleepTimer,
+            )
+        }
+    }
+
+    readerState.selectedWord?.let { sel ->
+        val isSaved = savedWords.any { it.word.equals(sel.word, ignoreCase = true) }
+        WordLookupSheet(
+            selection = sel,
+            isSaved = isSaved,
+            onPronounce = { onPronounceWord(sel.word) },
+            onToggleSave = onToggleSaveSelectedWord,
+            onDismiss = onDismissWord,
+        )
+    }
+}
+
+@Composable
+private fun SentenceItemRow(
+    sentence: ParsedSentence,
+    textStyle: TextStyle,
+    isCurrent: Boolean,
+    isSyncTarget: Boolean,
+    selectedWord: WordSelectionState?,
+    highlightColor: androidx.compose.ui.graphics.Color,
+    accentBarColor: androidx.compose.ui.graphics.Color,
+    selectedWordBg: androidx.compose.ui.graphics.Color,
+    selectedWordText: androidx.compose.ui.graphics.Color,
+    onTapSentence: () -> Unit,
+    onTapWord: (rawToken: String, start: Int, end: Int) -> Unit,
+) {
+    var layoutResult by remember(sentence.text) { mutableStateOf<TextLayoutResult?>(null) }
+
+    val annotated = remember(sentence.text, selectedWord) {
+        buildAnnotatedString {
+            append(sentence.text)
+            if (selectedWord != null &&
+                selectedWord.charStart >= 0 &&
+                selectedWord.charEnd <= sentence.text.length &&
+                selectedWord.charStart < selectedWord.charEnd
+            ) {
+                addStyle(
+                    style = SpanStyle(
+                        background = selectedWordBg,
+                        color = selectedWordText,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    start = selectedWord.charStart,
+                    end = selectedWord.charEnd,
+                )
+            }
+        }
+    }
+
+    val topMargin = if (sentence.isNewParagraph) 14.dp else 0.dp
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = topMargin),
+        shape = RoundedCornerShape(14.dp),
+        color = if (isCurrent) highlightColor else androidx.compose.ui.graphics.Color.Transparent,
+        border = if (isSyncTarget) BorderStroke(2.dp, SkyBlue) else null,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .pointerInput(sentence.text) {
+                    detectTapGestures { offset ->
+                        val layout = layoutResult
+                        if (layout == null) {
+                            onTapSentence()
+                            return@detectTapGestures
+                        }
+                        val charOffset = layout.getOffsetForPosition(offset)
+                        val tokenRange = findWordTokenRange(sentence.text, charOffset)
+                        if (tokenRange != null) {
+                            val token = sentence.text.substring(tokenRange.first, tokenRange.last + 1)
+                            if (SentenceParser.cleanTappedWord(token).isNotEmpty()) {
+                                onTapWord(token, tokenRange.first, tokenRange.last + 1)
+                                return@detectTapGestures
+                            }
+                        }
+                        onTapSentence()
+                    }
+                },
+        ) {
+            if (isCurrent) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(vertical = 8.dp)
+                        .width(5.dp)
+                        .height(32.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(accentBarColor),
+                )
+            }
+
+            Text(
+                text = annotated,
+                style = textStyle,
+                onTextLayout = { layoutResult = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+            )
+        }
+    }
+}
+
+private fun findWordTokenRange(text: String, offset: Int): IntRange? {
+    if (text.isEmpty() || offset !in text.indices) return null
+    if (text[offset].isWhitespace()) return null
+    var start = offset
+    while (start > 0 && !text[start - 1].isWhitespace()) start--
+    var end = offset
+    while (end < text.lastIndex && !text[end + 1].isWhitespace()) end++
+    return start..end
+}
