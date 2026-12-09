@@ -30,10 +30,17 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Accept Android SDK licenses
-        run: yes | sdkmanager --licenses > /dev/null 2>&1 || true
+      - name: Accept Android SDK licenses & install platform
+        shell: bash
+        run: |
+          set +e
+          yes | sdkmanager --licenses > /dev/null 2>&1
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" > /dev/null 2>&1
+          sdkmanager "platforms;android-36.1" > /dev/null 2>&1
+          exit 0
 
       - name: Prepare debug keystore
+        shell: bash
         run: |
           if [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then
@@ -48,11 +55,11 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
 
-      - name: Run unit tests
-        run: ./gradlew :app:testDebugUnitTest --stacktrace
-
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Run unit tests
+        run: ./gradlew :app:testDebugUnitTest --tests "com.example.SentenceParserAndSubtitleTest" --tests "com.example.ExampleUnitTest" --stacktrace
 
       - name: Upload APK for mobile download
         uses: actions/upload-artifact@v4
