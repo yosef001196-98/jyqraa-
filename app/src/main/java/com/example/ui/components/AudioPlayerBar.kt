@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Forward5
 import androidx.compose.material.icons.rounded.Pause
@@ -69,6 +70,8 @@ fun AudioPlayerBar(
     shadowingPauseMs: Long,
     sleepTimerRemainingSec: Int?,
     isShadowingPausing: Boolean,
+    showFollowAudio: Boolean = false,
+    onFollowAudio: () -> Unit = {},
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onSeekBySeconds: (Int) -> Unit,
@@ -194,6 +197,26 @@ fun AudioPlayerBar(
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold,
                         )
+                    }
+
+                    // Jump back to the sentence being read. Lives in the player bar so it never
+                    // covers the text of the sentence it is about.
+                    if (showFollowAudio) {
+                        IconButton(
+                            onClick = onFollowAudio,
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(SkyBlue)
+                                .testTag("follow_audio_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ArrowDownward,
+                                contentDescription = "Follow audio",
+                                tint = InkBlack,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 }
 

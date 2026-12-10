@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +24,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FormatSize
@@ -34,7 +34,6 @@ import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -124,9 +123,11 @@ fun ReaderScreen(
     val chapter = readerState.chapter
     val story = readerState.story
 
-    // Detect manual user scroll to pause auto-follow
-    LaunchedEffect(listState.isScrollInProgress, playerState.isPlaying, readerState.syncMode) {
-        if (listState.isScrollInProgress && (playerState.isPlaying || readerState.syncMode != null)) {
+    // Detect a real user drag to pause auto-follow. isScrollInProgress is also true while our own
+    // animateScrollToItem below runs, which used to switch auto-follow off on the first auto-scroll.
+    val isDragged by listState.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(isDragged, playerState.isPlaying, readerState.syncMode) {
+        if (isDragged && (playerState.isPlaying || readerState.syncMode != null)) {
             onSetAutoFollow(false)
         }
     }
@@ -142,9 +143,13 @@ fun ReaderScreen(
                 targetInfo.offset < viewportHeight / 6 ||
                 targetInfo.offset + targetInfo.size > viewportHeight * 5 / 6
             if (needsScroll) {
+                // A sentence taller than the viewport must start at the top, otherwise its last
+                // lines stay hidden behind the player bar.
+                val quarter = (viewportHeight / 4).coerceAtLeast(0)
+                val fitsBelowOffset = targetInfo != null && targetInfo.size <= viewportHeight - quarter
                 listState.animateScrollToItem(
                     index = scrollTargetIdx,
-                    scrollOffset = -(viewportHeight / 4).coerceAtLeast(0),
+                    scrollOffset = if (fitsBelowOffset) -quarter else 0,
                 )
             }
         }
@@ -434,20 +439,6 @@ fun ReaderScreen(
                     }
                 }
             }
-
-            if (!readerState.autoFollowAudio && readerState.syncMode == null && playerState.hasMedia) {
-                ExtendedFloatingActionButton(
-                    onClick = { onSetAutoFollow(true) },
-                    containerColor = SkyBlue,
-                    contentColor = InkBlack,
-                    icon = { Icon(Icons.Rounded.ArrowDownward, contentDescription = null) },
-                    text = { Text("Follow audio", fontWeight = FontWeight.ExtraBold) },
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(16.dp)
-                        .testTag("follow_audio_button"),
-                )
-            }
         }
 
         // Bottom control surface: either Sync Tap Bar or Audio Player Bar
@@ -508,6 +499,8 @@ fun ReaderScreen(
                 shadowingPauseMs = settings.shadowingPauseMs,
                 sleepTimerRemainingSec = readerState.sleepTimerRemainingSec,
                 isShadowingPausing = readerState.isShadowingPausing,
+                showFollowAudio = !readerState.autoFollowAudio && playerState.hasMedia,
+                onFollowAudio = { onSetAutoFollow(true) },
                 onTogglePlayPause = onTogglePlayPause,
                 onSeekTo = onSeekTo,
                 onSeekBySeconds = onSeekBySeconds,

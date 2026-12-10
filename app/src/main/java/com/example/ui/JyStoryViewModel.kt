@@ -562,27 +562,38 @@ class JyStoryViewModel(
         val chapter = state.chapter
         _readerState.value = state.copy(syncMode = null)
 
-        if (save && chapter != null && sync.markedTimesMs.isNotEmpty()) {
+        if (save && chapter != null) {
+            // Re-sync only records the sentences that were tapped, so merge into the stored map
+            // instead of replacing it, or a partial re-sync would drop the later sentences.
+            val mergedTimes = BackupSerializer.decodeTimesMap(chapter.syncedTimesJson) + sync.markedTimesMs
+            if (mergedTimes.isEmpty()) {
+                _toastEvents.tryEmit("Nothing marked, timings unchanged")
+                return
+            }
             viewModelScope.launch {
-                repository.saveChapterSyncedTimes(chapter.id, sync.markedTimesMs)
-                val updatedChapter = chapter.copy(syncedTimesJson = BackupSerializer.encodeTimesMap(sync.markedTimesMs))
-                val dur = playerState.value.durationMs.takeIf { it > 0L } ?: updatedChapter.durationMs
-                val newTimings = SentenceParser.computeSentenceTimingsMs(
-                    sentences = state.sentences,
-                    durationMs = dur,
-                    syncedTimesMs = sync.markedTimesMs,
-                )
-                val curIdx = if (newTimings.isNotEmpty()) {
-                    SentenceParser.findSentenceIndexAt(newTimings, playerState.value.currentPositionMs)
-                } else {
-                    state.currentSentenceIndex
+                try {
+                    repository.saveChapterSyncedTimes(chapter.id, mergedTimes)
+                    val updatedChapter = chapter.copy(syncedTimesJson = BackupSerializer.encodeTimesMap(mergedTimes))
+                    val dur = playerState.value.durationMs.takeIf { it > 0L } ?: updatedChapter.durationMs
+                    val newTimings = SentenceParser.computeSentenceTimingsMs(
+                        sentences = state.sentences,
+                        durationMs = dur,
+                        syncedTimesMs = mergedTimes,
+                    )
+                    val curIdx = if (newTimings.isNotEmpty()) {
+                        SentenceParser.findSentenceIndexAt(newTimings, playerState.value.currentPositionMs)
+                    } else {
+                        state.currentSentenceIndex
+                    }
+                    _readerState.value = _readerState.value.copy(
+                        chapter = updatedChapter,
+                        timingsMs = newTimings,
+                        currentSentenceIndex = curIdx,
+                    )
+                    _toastEvents.tryEmit("Sync saved (${sync.markedTimesMs.size} new timestamps)")
+                } catch (e: Exception) {
+                    _toastEvents.tryEmit("Could not save the sync: ${e.message ?: "storage error"}")
                 }
-                _readerState.value = _readerState.value.copy(
-                    chapter = updatedChapter,
-                    timingsMs = newTimings,
-                    currentSentenceIndex = curIdx,
-                )
-                _toastEvents.tryEmit("Sync saved (${sync.markedTimesMs.size} timestamps)")
             }
         }
     }
