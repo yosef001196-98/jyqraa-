@@ -7,6 +7,7 @@ import com.example.data.remote.DictionaryNetworkModule
 import com.example.data.repository.StoryRepository
 import com.example.player.AudioController
 import com.example.player.TtsSpeaker
+import com.example.util.CrashLog
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 
 class AppContainer(application: Application) {
@@ -34,6 +35,8 @@ class JyStoryApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         PDFBoxResourceLoader.init(applicationContext)
+        // Saves the stack trace of a crash so it can be read on the next launch.
+        CrashLog.install(this)
         container = AppContainer(this)
     }
 }

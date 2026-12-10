@@ -7,6 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import com.example.ui.JyStoryApp
 import com.example.ui.JyStoryViewModel
+import com.example.util.CrashLog
 
 class MainActivity : ComponentActivity() {
 
@@ -14,6 +15,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashLog.crumb("MainActivity.onCreate")
+        // If the previous run died, offer its stack trace so it can be sent in one tap.
+        CrashLog.showPendingCrash(this)
         enableEdgeToEdge()
         setContent {
             JyStoryApp(viewModel = viewModel)

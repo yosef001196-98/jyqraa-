@@ -19,6 +19,7 @@ import com.example.domain.BackupSerializer
 import com.example.domain.ImportedTextResult
 import com.example.domain.ParsedSentence
 import com.example.domain.SentenceParser
+import com.example.util.CrashLog
 import com.example.domain.SubtitleAndPdfImporter
 import com.example.player.AudioController
 import com.example.player.PlayerPlaybackState
@@ -160,7 +161,7 @@ class JyStoryViewModel(
                 var updatedSentenceIdx = state.currentSentenceIndex
                 if (timings.isNotEmpty() && player.hasMedia) {
                     val found = SentenceParser.findSentenceIndexAt(timings, player.currentPositionMs)
-                    if (state.loopSentence && state.currentSentenceIndex >= 0 && player.isPlaying) {
+                    if (state.loopSentence && state.currentSentenceIndex in timings.indices && player.isPlaying) {
                         val loopIdx = state.currentSentenceIndex
                         val loopStart = timings[loopIdx]
                         val loopEnd = timings.getOrNull(loopIdx + 1) ?: durationMs
@@ -263,6 +264,7 @@ class JyStoryViewModel(
         repository.toggleStoryExpanded(story.id, true)
 
         val sentences = SentenceParser.splitSentences(chapter.text, chapter.isLineMode)
+        CrashLog.crumb("open chapter ${chapter.id} sentences=${sentences.size} durationMs=${chapter.durationMs}")
         val syncedMap = BackupSerializer.decodeTimesMap(chapter.syncedTimesJson)
         val timings = if (chapter.durationMs > 0L) {
             SentenceParser.computeSentenceTimingsMs(sentences, chapter.durationMs, syncedMap)
@@ -561,6 +563,7 @@ class JyStoryViewModel(
         val sync = state.syncMode ?: return
         val chapter = state.chapter
         _readerState.value = state.copy(syncMode = null)
+        CrashLog.crumb("finish sync save=$save marked=${sync.markedTimesMs.size} chapter=${chapter?.id}")
 
         if (save && chapter != null) {
             // Re-sync only records the sentences that were tapped, so merge into the stored map

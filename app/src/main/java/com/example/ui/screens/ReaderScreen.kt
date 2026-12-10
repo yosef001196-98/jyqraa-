@@ -5,6 +5,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import com.example.util.CrashLog
+import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -147,10 +149,17 @@ fun ReaderScreen(
                 // lines stay hidden behind the player bar.
                 val quarter = (viewportHeight / 4).coerceAtLeast(0)
                 val fitsBelowOffset = targetInfo != null && targetInfo.size <= viewportHeight - quarter
-                listState.animateScrollToItem(
-                    index = scrollTargetIdx,
-                    scrollOffset = if (fitsBelowOffset) -quarter else 0,
-                )
+                try {
+                    listState.animateScrollToItem(
+                        index = scrollTargetIdx,
+                        scrollOffset = if (fitsBelowOffset) -quarter else 0,
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // A scroll must never take the reader down with it.
+                    CrashLog.crumb("auto-scroll failed at $scrollTargetIdx: ${e.message}")
+                }
             }
         }
     }
