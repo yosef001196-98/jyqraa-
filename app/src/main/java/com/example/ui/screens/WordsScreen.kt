@@ -259,16 +259,17 @@ private fun SavedWordCard(
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         }
-                    }
-
-                    if (!wordEntity.arabicMeaning.isNullOrBlank()) {
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                        // The meaning sits next to the word it translates. It used to sit on its
+                        // own full-width line, which pushed it into the middle of the card.
+                        if (!wordEntity.arabicMeaning.isNullOrBlank()) {
                             Text(
                                 text = wordEntity.arabicMeaning,
-                                fontSize = 20.sp,
+                                fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.fillMaxWidth(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
                         }
                     }

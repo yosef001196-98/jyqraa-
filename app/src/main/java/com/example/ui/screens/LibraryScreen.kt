@@ -507,29 +507,31 @@ private fun StoryCard(
                                         modifier = Modifier.weight(1f),
                                     )
 
-                                    if (!ch.audioPath.isNullOrBlank()) {
+                                    // One status icon instead of two: synced timings imply audio, so a
+                                    // chapter only needs the headphones when it has audio and no sync.
+                                    // Two icons cost the chapter name the room it needs.
+                                    if (!ch.syncedTimesJson.isNullOrBlank()) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Sync,
+                                            contentDescription = "Synced with its audio",
+                                            modifier = Modifier
+                                                .padding(start = 4.dp)
+                                                .size(16.dp),
+                                        )
+                                    } else if (!ch.audioPath.isNullOrBlank()) {
                                         Icon(
                                             imageVector = Icons.Rounded.Headphones,
                                             contentDescription = "Has audio",
                                             modifier = Modifier
-                                                .padding(horizontal = 4.dp)
-                                                .size(18.dp),
-                                        )
-                                    }
-                                    if (!ch.syncedTimesJson.isNullOrBlank()) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Sync,
-                                            contentDescription = "Synced timing",
-                                            modifier = Modifier
-                                                .padding(horizontal = 4.dp)
-                                                .size(18.dp),
+                                                .padding(start = 4.dp)
+                                                .size(16.dp),
                                         )
                                     }
 
                                     Box {
                                         IconButton(
                                             onClick = { showChapterMenu = true },
-                                            modifier = Modifier.size(36.dp),
+                                            modifier = Modifier.size(32.dp),
                                         ) {
                                             Icon(Icons.Rounded.MoreVert, contentDescription = "Chapter options", modifier = Modifier.size(18.dp))
                                         }

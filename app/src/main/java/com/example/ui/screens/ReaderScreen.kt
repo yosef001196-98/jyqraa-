@@ -259,16 +259,29 @@ fun ReaderScreen(
                         .height(40.dp)
                         .testTag("sync_mode_button"),
                 ) {
+                    // Icon only while idle: the label used to eat the space the chapter title needs.
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp),
+                        modifier = Modifier
+                            .then(if (readerState.syncMode == null) Modifier.width(40.dp) else Modifier)
+                            .padding(horizontal = if (readerState.syncMode == null) 0.dp else 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.Center,
                     ) {
-                        Icon(Icons.Rounded.Sync, contentDescription = "Sync text with audio", modifier = Modifier.size(18.dp))
-                        Text(
-                            text = if (readerState.syncMode != null) "Save" else if (!chapter.syncedTimesJson.isNullOrBlank()) "Re-sync" else "Sync",
-                            style = MaterialTheme.typography.labelLarge,
+                        Icon(
+                            imageVector = Icons.Rounded.Sync,
+                            contentDescription = if (readerState.syncMode != null) {
+                                "Save the timings you marked"
+                            } else if (!chapter.syncedTimesJson.isNullOrBlank()) {
+                                "Re-sync text with audio"
+                            } else {
+                                "Sync text with audio"
+                            },
+                            modifier = Modifier.size(20.dp),
                         )
+                        if (readerState.syncMode != null) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(text = "Save", style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
             }

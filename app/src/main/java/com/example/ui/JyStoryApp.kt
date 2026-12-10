@@ -2,6 +2,11 @@ package com.example.ui
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -35,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -143,7 +149,17 @@ fun JyStoryApp(viewModel: JyStoryViewModel) {
                         )
                     }
 
-                    when (currentTab) {
+                    val tabStateHolder = rememberSaveableStateHolder()
+                    AnimatedContent(
+                        targetState = currentTab,
+                        transitionSpec = {
+                            fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                        },
+                        modifier = Modifier.weight(1f).fillMaxSize(),
+                        label = "tab",
+                    ) { tab ->
+                    tabStateHolder.SaveableStateProvider(tab) {
+                    when (tab) {
                         AppTab.LIBRARY -> LibraryScreen(
                             stories = stories,
                             activeChapterId = readerState.chapter?.id,
@@ -216,6 +232,8 @@ fun JyStoryApp(viewModel: JyStoryViewModel) {
                             onUpdateMastery = viewModel::updateWordMastery,
                             onGoToLibrary = { viewModel.selectTab(AppTab.LIBRARY) },
                         )
+                    }
+                    }
                     }
                 }
             }

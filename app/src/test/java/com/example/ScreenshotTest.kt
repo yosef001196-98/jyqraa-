@@ -11,13 +11,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.example.data.local.ChapterEntity
+import com.example.data.local.SavedWordEntity
+import com.example.data.local.StoryWithChapters
 import com.example.data.local.ReaderSettings
 import com.example.data.local.StoryEntity
 import com.example.domain.ParsedSentence
 import com.example.player.PlayerPlaybackState
 import com.example.ui.ReaderUiState
 import com.example.ui.SyncModeState
+import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.ReaderScreen
+import com.example.ui.screens.WordsScreen
 import com.example.ui.theme.JyStoryTheme
 import com.example.ui.theme.ReaderThemeMode
 import java.io.File
@@ -168,9 +172,26 @@ class ScreenshotTest {
         shoot("reader_follow_paused") { reader(state(autoFollow = false), player()) }
     }
 
+    // The highlighted sentence must hug the text at every size he can pick. Compose only allows
+    // one setContent per test, so each size gets its own test.
     @Test
-    fun readerLargeFont() {
-        shoot("reader_large_font") { reader(state(), player(), fontSizeSp = 32) }
+    fun readerFont14() {
+        shoot("reader_font_14sp") { reader(state(), player(), fontSizeSp = 14) }
+    }
+
+    @Test
+    fun readerFont18() {
+        shoot("reader_font_18sp") { reader(state(), player(), fontSizeSp = 18) }
+    }
+
+    @Test
+    fun readerFont26() {
+        shoot("reader_font_26sp") { reader(state(), player(), fontSizeSp = 26) }
+    }
+
+    @Test
+    fun readerFont32() {
+        shoot("reader_font_32sp") { reader(state(), player(), fontSizeSp = 32) }
     }
 
     @Test
@@ -186,5 +207,95 @@ class ScreenshotTest {
     @Test
     fun readerNoChapter() {
         shoot("reader_empty") { reader(state(chapter = null), player(hasMedia = false, playing = false)) }
+    }
+
+    // ---- library and words ----
+
+    private fun libraryStories(): List<StoryWithChapters> = listOf(
+        StoryWithChapters(
+            story = StoryEntity(id = "s1", title = "The Open Gate", colorIndex = 0, isExpanded = true),
+            chapters = listOf(
+                chapter().copy(id = "c1", name = "Chapter One - The Open Gate", orderIndex = 0, syncedTimesJson = "{\"0\":0}"),
+                chapter().copy(id = "c2", name = "Chapter Two - What the Rain Left", orderIndex = 1, audioPath = null),
+            ),
+        ),
+        StoryWithChapters(
+            story = StoryEntity(id = "s2", title = "A Short History of Salt", colorIndex = 1, isExpanded = false),
+            chapters = listOf(
+                chapter().copy(id = "c3", name = "Preface", orderIndex = 0, audioPath = null),
+            ),
+        ),
+    )
+
+    private fun savedWords(): List<SavedWordEntity> = listOf(
+        SavedWordEntity(
+            word = "gravel", arabicMeaning = "حَصى", englishDefinition = "small stones",
+            partOfSpeech = "noun", contextSentence = "The gravel had been raked that morning.",
+            masteryLevel = 0, savedAt = 0L,
+        ),
+        SavedWordEntity(
+            word = "soak", arabicMeaning = "يَتَشَرَّب", englishDefinition = "to make or become wet",
+            partOfSpeech = "verb", contextSentence = "long enough for the rain to soak through her coat",
+            masteryLevel = 2, savedAt = 0L,
+        ),
+    )
+
+    @Test
+    fun library() {
+        shoot("library") {
+            LibraryScreen(
+                stories = libraryStories(),
+                activeChapterId = "c1",
+                savedWordsCount = 2,
+                listeningMinutes = 143,
+                themeMode = ReaderThemeMode.LIGHT,
+                onToggleTheme = {},
+                onToggleStoryExpanded = { _, _ -> },
+                onOpenChapter = { _, _ -> },
+                onAddChapterClick = {},
+                onEditChapterClick = {},
+                onDeleteChapter = {},
+                onRenameStoryClick = {},
+                onDeleteStory = {},
+                onExportBackup = {},
+                onImportBackupUri = {},
+            )
+        }
+    }
+
+    @Test
+    fun words() {
+        shoot("words") {
+            WordsScreen(
+                words = savedWords(),
+                onPronounce = {},
+                onToggleMastered = {},
+                onDeleteWord = {},
+                onExportWords = {},
+            )
+        }
+    }
+
+    @Test
+    fun libraryEmpty() {
+        shoot("library_empty") {
+            LibraryScreen(
+                stories = emptyList(),
+                activeChapterId = null,
+                savedWordsCount = 0,
+                listeningMinutes = 0,
+                themeMode = ReaderThemeMode.LIGHT,
+                onToggleTheme = {},
+                onToggleStoryExpanded = { _, _ -> },
+                onOpenChapter = { _, _ -> },
+                onAddChapterClick = {},
+                onEditChapterClick = {},
+                onDeleteChapter = {},
+                onRenameStoryClick = {},
+                onDeleteStory = {},
+                onExportBackup = {},
+                onImportBackupUri = {},
+            )
+        }
     }
 }

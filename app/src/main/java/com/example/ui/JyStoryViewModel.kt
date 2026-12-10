@@ -115,6 +115,8 @@ class JyStoryViewModel(
     val shareEvents: SharedFlow<ShareExportPayload> = _shareEvents.asSharedFlow()
 
     private var sleepTimerJob: Job? = null
+    private var cachedParsedKey: String? = null
+    private var cachedParsedChapter: Triple<List<ParsedSentence>, List<Long>, Int>? = null
     private var shadowingJob: Job? = null
     private var lastSavedProgressAt = 0L
     private var lastTrackedMinuteAt = System.currentTimeMillis()
@@ -257,6 +259,24 @@ class JyStoryViewModel(
         }
     }
 
+    /** Splits a chapter and computes its sentence timings. Never throws. */
+    private fun parseChapter(chapter: ChapterEntity): Triple<List<ParsedSentence>, List<Long>, Int> {
+        return try {
+            val sentences = SentenceParser.splitSentences(chapter.text, chapter.isLineMode)
+            val syncedMap = BackupSerializer.decodeTimesMap(chapter.syncedTimesJson)
+            val timings = if (chapter.durationMs > 0L) {
+                SentenceParser.computeSentenceTimingsMs(sentences, chapter.durationMs, syncedMap)
+            } else {
+                emptyList()
+            }
+            Triple(sentences, timings, -1)
+        } catch (e: Exception) {
+            CrashLog.crumb("chapter parse failed ${chapter.id}: ${e.message}")
+            _toastEvents.tryEmit("Could not read this chapter's text")
+            Triple(emptyList<ParsedSentence>(), emptyList<Long>(), -1)
+        }
+    }
+
     private suspend fun openChapterInternal(
         story: StoryEntity,
         chapter: ChapterEntity,
@@ -265,38 +285,27 @@ class JyStoryViewModel(
     ) {
         shadowingJob?.cancel()
         lastShadowedSentenceIdx = -1
-        repository.preferences.setLastOpened(story.id, chapter.id)
-        repository.toggleStoryExpanded(story.id, true)
+        // Nothing has to be written to disk before the reader can show the chapter, so the two
+        // bookkeeping writes go last instead of holding up the text.
 
         // Splitting the text and computing timings is regex-heavy work over the whole chapter.
-        // It runs on a background thread so the reader opens without dropping frames, and a
-        // failure here is reported instead of taking the app down.
-        val parsed = withContext(Dispatchers.Default) {
-            try {
-                val sentences = SentenceParser.splitSentences(chapter.text, chapter.isLineMode)
-                val syncedMap = BackupSerializer.decodeTimesMap(chapter.syncedTimesJson)
-                val timings = if (chapter.durationMs > 0L) {
-                    SentenceParser.computeSentenceTimingsMs(sentences, chapter.durationMs, syncedMap)
-                } else {
-                    emptyList()
-                }
-                val initialIdx = if (timings.isNotEmpty() && chapter.lastPositionMs > 0L) {
-                    SentenceParser.findSentenceIndexAt(timings, chapter.lastPositionMs)
-                } else {
-                    -1
-                }
-                Triple(sentences, timings, initialIdx)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                CrashLog.crumb("chapter parse failed ${chapter.id}: ${e.message}")
-                _toastEvents.tryEmit("Could not read this chapter's text")
-                Triple(emptyList<ParsedSentence>(), emptyList<Long>(), -1)
+        // It runs on a background thread so the reader opens without dropping frames, a failure
+        // here is reported instead of taking the app down, and the result is remembered so
+        // coming back to the same chapter is instant.
+        val cacheKey = chapter.id + "|" + chapter.text.length + "|" + chapter.durationMs + "|" +
+            (chapter.syncedTimesJson ?: "")
+        val parsed = cachedParsedChapter?.takeIf { cacheKey == cachedParsedKey }
+            ?: withContext(Dispatchers.Default) { parseChapter(chapter) }.also {
+                cachedParsedKey = cacheKey
+                cachedParsedChapter = it
             }
-        }
         val sentences = parsed.first
         val timings = parsed.second
-        val initialIdx = parsed.third
+        val initialIdx = if (timings.isNotEmpty() && chapter.lastPositionMs > 0L) {
+            SentenceParser.findSentenceIndexAt(timings, chapter.lastPositionMs)
+        } else {
+            -1
+        }
         CrashLog.crumb("open chapter ${chapter.id} sentences=${sentences.size} durationMs=${chapter.durationMs}")
 
         _readerState.value = ReaderUiState(
@@ -311,6 +320,14 @@ class JyStoryViewModel(
             selectedWord = null,
             sleepTimerRemainingSec = _readerState.value.sleepTimerRemainingSec,
         )
+
+        // Bookkeeping that the reader does not need in order to render.
+        viewModelScope.launch {
+            runCatching {
+                repository.preferences.setLastOpened(story.id, chapter.id)
+                repository.toggleStoryExpanded(story.id, true)
+            }.onFailure { CrashLog.crumb("open bookkeeping failed: ${it.message}") }
+        }
 
         audioController.loadAudio(
             audioPath = chapter.audioPath,
@@ -611,6 +628,8 @@ class JyStoryViewModel(
                     } else {
                         state.currentSentenceIndex
                     }
+                    cachedParsedChapter = null
+                    cachedParsedKey = null
                     _readerState.value = _readerState.value.copy(
                         chapter = updatedChapter,
                         timingsMs = newTimings,
