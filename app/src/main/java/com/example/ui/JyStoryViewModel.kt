@@ -25,6 +25,8 @@ import com.example.player.AudioController
 import com.example.player.PlayerPlaybackState
 import com.example.player.TtsSpeaker
 import com.example.ui.theme.ReaderThemeMode
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -38,6 +40,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class AppTab {
     LIBRARY,
@@ -149,11 +152,13 @@ class JyStoryViewModel(
 
                 val durationMs = if (player.durationMs > 0L) player.durationMs else chapter.durationMs
                 val timings = if (durationMs > 0L && state.timingsMs.isEmpty() && state.sentences.isNotEmpty()) {
-                    SentenceParser.computeSentenceTimingsMs(
-                        sentences = state.sentences,
-                        durationMs = durationMs,
-                        syncedTimesMs = BackupSerializer.decodeTimesMap(chapter.syncedTimesJson),
-                    )
+                    withContext(Dispatchers.Default) {
+                        SentenceParser.computeSentenceTimingsMs(
+                            sentences = state.sentences,
+                            durationMs = durationMs,
+                            syncedTimesMs = BackupSerializer.decodeTimesMap(chapter.syncedTimesJson),
+                        )
+                    }
                 } else {
                     state.timingsMs
                 }
@@ -263,20 +268,36 @@ class JyStoryViewModel(
         repository.preferences.setLastOpened(story.id, chapter.id)
         repository.toggleStoryExpanded(story.id, true)
 
-        val sentences = SentenceParser.splitSentences(chapter.text, chapter.isLineMode)
+        // Splitting the text and computing timings is regex-heavy work over the whole chapter.
+        // It runs on a background thread so the reader opens without dropping frames, and a
+        // failure here is reported instead of taking the app down.
+        val parsed = withContext(Dispatchers.Default) {
+            try {
+                val sentences = SentenceParser.splitSentences(chapter.text, chapter.isLineMode)
+                val syncedMap = BackupSerializer.decodeTimesMap(chapter.syncedTimesJson)
+                val timings = if (chapter.durationMs > 0L) {
+                    SentenceParser.computeSentenceTimingsMs(sentences, chapter.durationMs, syncedMap)
+                } else {
+                    emptyList()
+                }
+                val initialIdx = if (timings.isNotEmpty() && chapter.lastPositionMs > 0L) {
+                    SentenceParser.findSentenceIndexAt(timings, chapter.lastPositionMs)
+                } else {
+                    -1
+                }
+                Triple(sentences, timings, initialIdx)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                CrashLog.crumb("chapter parse failed ${chapter.id}: ${e.message}")
+                _toastEvents.tryEmit("Could not read this chapter's text")
+                Triple(emptyList<ParsedSentence>(), emptyList<Long>(), -1)
+            }
+        }
+        val sentences = parsed.first
+        val timings = parsed.second
+        val initialIdx = parsed.third
         CrashLog.crumb("open chapter ${chapter.id} sentences=${sentences.size} durationMs=${chapter.durationMs}")
-        val syncedMap = BackupSerializer.decodeTimesMap(chapter.syncedTimesJson)
-        val timings = if (chapter.durationMs > 0L) {
-            SentenceParser.computeSentenceTimingsMs(sentences, chapter.durationMs, syncedMap)
-        } else {
-            emptyList()
-        }
-
-        val initialIdx = if (timings.isNotEmpty() && chapter.lastPositionMs > 0L) {
-            SentenceParser.findSentenceIndexAt(timings, chapter.lastPositionMs)
-        } else {
-            -1
-        }
 
         _readerState.value = ReaderUiState(
             story = story,
@@ -578,11 +599,13 @@ class JyStoryViewModel(
                     repository.saveChapterSyncedTimes(chapter.id, mergedTimes)
                     val updatedChapter = chapter.copy(syncedTimesJson = BackupSerializer.encodeTimesMap(mergedTimes))
                     val dur = playerState.value.durationMs.takeIf { it > 0L } ?: updatedChapter.durationMs
-                    val newTimings = SentenceParser.computeSentenceTimingsMs(
-                        sentences = state.sentences,
-                        durationMs = dur,
-                        syncedTimesMs = mergedTimes,
-                    )
+                    val newTimings = withContext(Dispatchers.Default) {
+                        SentenceParser.computeSentenceTimingsMs(
+                            sentences = state.sentences,
+                            durationMs = dur,
+                            syncedTimesMs = mergedTimes,
+                        )
+                    }
                     val curIdx = if (newTimings.isNotEmpty()) {
                         SentenceParser.findSentenceIndexAt(newTimings, playerState.value.currentPositionMs)
                     } else {
@@ -779,8 +802,9 @@ class JyStoryViewModel(
     fun importLibraryBackup(uri: Uri) {
         viewModelScope.launch {
             runCatching {
-                val raw = app.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    ?: throw IllegalStateException("Could not read backup file")
+                val raw = withContext(Dispatchers.IO) {
+                    app.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                } ?: throw IllegalStateException("Could not read backup file")
                 repository.importBackupJson(raw).getOrThrow()
             }.onSuccess { count ->
                 _toastEvents.tryEmit("Restored $count items from backup")

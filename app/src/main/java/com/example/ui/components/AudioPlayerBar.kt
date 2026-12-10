@@ -200,22 +200,34 @@ fun AudioPlayerBar(
                     }
 
                     // Jump back to the sentence being read. Lives in the player bar so it never
-                    // covers the text of the sentence it is about.
+                    // covers the text of the sentence it is about, and stays the height of a chip
+                    // so it cannot inflate the bar.
                     if (showFollowAudio) {
-                        IconButton(
+                        Surface(
                             onClick = onFollowAudio,
+                            shape = RoundedCornerShape(10.dp),
+                            color = SkyBlue,
+                            contentColor = InkBlack,
                             modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(SkyBlue)
+                                .height(32.dp)
                                 .testTag("follow_audio_button"),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ArrowDownward,
-                                contentDescription = "Follow audio",
-                                tint = InkBlack,
-                                modifier = Modifier.size(18.dp),
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ArrowDownward,
+                                    contentDescription = "Follow audio",
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = "Follow",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
                         }
                     }
                 }

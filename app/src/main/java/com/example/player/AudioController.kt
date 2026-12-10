@@ -9,6 +9,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import com.example.util.CrashLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -92,6 +93,22 @@ class AudioController(private val context: Context) {
         storyTitle: String,
         startPositionMs: Long = 0L,
         autoPlay: Boolean = false,
+    ) {
+        // A missing, moved or corrupt audio file must leave the reader usable, not kill the app.
+        try {
+            loadAudioUnsafe(audioPath, chapterTitle, storyTitle, startPositionMs, autoPlay)
+        } catch (e: Exception) {
+            CrashLog.crumb("loadAudio failed for ${audioPath ?: "null"}: ${e.message}")
+            clearMedia()
+        }
+    }
+
+    private fun loadAudioUnsafe(
+        audioPath: String?,
+        chapterTitle: String,
+        storyTitle: String,
+        startPositionMs: Long,
+        autoPlay: Boolean,
     ) {
         if (audioPath.isNullOrBlank() || !File(audioPath).exists()) {
             clearMedia()

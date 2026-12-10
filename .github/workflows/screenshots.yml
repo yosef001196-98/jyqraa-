@@ -1,0 +1,65 @@
+name: UI screenshots
+
+# Renders the reader to PNG files so layout problems can be looked at instead of guessed at.
+# Kept separate from the APK workflow on purpose: a render failure must never block a release.
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  screenshots:
+    name: Render reader screens
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Accept Android SDK licenses & install Android 36 SDK
+        shell: bash
+        run: |
+          yes | sdkmanager --licenses || true
+          sdkmanager --install "cmdline-tools;latest" "platform-tools" "build-tools;36.0.0" "platforms;android-36"
+          sdkmanager --install "platforms;android-36.1" || sdkmanager --channel=1 --install "platforms;android-36.1" || true
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: Render screens
+        run: ./gradlew :app:testDebugUnitTest --tests 'com.example.ScreenshotTest' --no-daemon --no-configuration-cache --stacktrace
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: UI-Screenshots
+          path: |
+            app/build/screenshots/
+            app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Publish screenshots to a pre-release (not an app release)
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ls app/build/screenshots/* >/dev/null 2>&1; then
+            gh release view ui-screenshots >/dev/null 2>&1 || gh release create ui-screenshots --prerelease --title "UI screenshots (CI)" --notes "Rendered by CI, not an app release."
+            gh release upload ui-screenshots app/build/screenshots/* --clobber
+          fi
