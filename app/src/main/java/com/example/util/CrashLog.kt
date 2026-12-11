@@ -1,7 +1,9 @@
 package com.example.util
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.AlertDialog
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -45,14 +47,43 @@ object CrashLog {
         }
     }
 
-    /** Shows the last crash on the next launch, with Share so it can be sent in one tap. */
+    /**
+     * Shows the last crash on the next launch, with Share so it can be sent in one tap.
+     *
+     * If the app was closed without an exception (the phone stopping it for memory, a stuck app, a
+     * kill signal) there is no stack trace to show, so the reason the phone recorded is shown
+     * instead, with the same action trail attached.
+     */
     fun showPendingCrash(activity: Activity) {
         val crashDir = dir ?: return
-        val file = crashDir.listFiles()
+        val crashFile = crashDir.listFiles()
             ?.filter { it.name.startsWith("crash-") }
             ?.maxByOrNull { it.lastModified() }
-            ?: return
-        val report = runCatching { file.readText() }.getOrNull() ?: return
+
+        if (crashFile != null) {
+            val report = runCatching { crashFile.readText() }.getOrNull()
+            if (report != null) {
+                show(activity, "JY Story crashed last time", report) { crashFile.delete() }
+                return
+            }
+        }
+
+        val reason = lastExitReason(activity) ?: return
+        val actions = File(crashDir, "actions.log").let { if (it.exists()) it.readText() else "(none)" }
+        val report = buildString {
+            appendLine("JY Story ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+            appendLine("device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.SDK_INT}")
+            appendLine()
+            appendLine("No crash report was saved, so the app did not throw an error.")
+            appendLine("The phone says the last session ended because: $reason")
+            appendLine()
+            appendLine("--- last actions ---")
+            appendLine(actions)
+        }
+        show(activity, "JY Story closed on its own last time", report) { rememberReported() }
+    }
+
+    private fun show(activity: Activity, title: String, report: String, onDone: () -> Unit) {
         val view = ScrollView(activity).apply {
             addView(
                 TextView(activity).apply {
@@ -64,19 +95,56 @@ object CrashLog {
             )
         }
         AlertDialog.Builder(activity)
-            .setTitle("JY Story crashed last time")
+            .setTitle(title)
             .setView(view)
             .setPositiveButton("Share") { _, _ ->
                 val send = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_SUBJECT, "JY Story crash log")
+                    putExtra(Intent.EXTRA_SUBJECT, "JY Story log")
                     putExtra(Intent.EXTRA_TEXT, report)
                 }
-                runCatching { activity.startActivity(Intent.createChooser(send, "Send crash log")) }
+                runCatching { activity.startActivity(Intent.createChooser(send, "Send the log")) }
+                onDone()
             }
-            .setNeutralButton("Delete") { _, _ -> file.delete() }
-            .setNegativeButton("Close", null)
+            .setNegativeButton("Close") { _, _ -> onDone() }
             .show()
+    }
+
+    /**
+     * Why the phone says the previous run ended, when it was not a normal close. Null on older
+     * Android versions that do not record it, and for a normal exit or the user swiping the app away.
+     */
+    fun lastExitReason(context: Context): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val manager = context.getSystemService(ActivityManager::class.java) ?: return null
+        val reasons = runCatching {
+            manager.getHistoricalProcessExitReasons(context.packageName, 0, 5)
+        }.getOrNull() ?: return null
+        val lastReported = runCatching { File(dir, "reported-exit.txt").readText().trim().toLong() }.getOrNull()
+        val now = System.currentTimeMillis()
+        // Only the runs before this one, and only if it has not already been reported.
+        val exit = reasons.firstOrNull { it.timestamp < now - 3_000L && it.timestamp > (lastReported ?: 0L) }
+            ?: return null
+        val text = when (exit.reason) {
+            ApplicationExitInfo.REASON_LOW_MEMORY -> "the phone stopped it to free memory"
+            ApplicationExitInfo.REASON_ANR -> "it stopped responding"
+            ApplicationExitInfo.REASON_CRASH -> "it crashed"
+            ApplicationExitInfo.REASON_CRASH_NATIVE -> "it crashed in native code"
+            ApplicationExitInfo.REASON_SIGNALED -> "the system killed it"
+            ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "it was using too much of the phone"
+            ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "it failed to start"
+            else -> return null
+        }
+        pendingExitTimestamp = exit.timestamp
+        val at = SimpleDateFormat("HH:mm", Locale.US).format(Date(exit.timestamp))
+        return "$text (at $at, ${(now - exit.timestamp) / 60_000L} minutes before this launch)"
+    }
+
+    private var pendingExitTimestamp: Long = 0L
+
+    private fun rememberReported() {
+        if (pendingExitTimestamp <= 0L) return
+        runCatching { File(dir, "reported-exit.txt").writeText(pendingExitTimestamp.toString()) }
     }
 
     private fun writeCrash(crashDir: File, error: Throwable) {

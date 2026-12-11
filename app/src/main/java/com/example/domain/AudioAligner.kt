@@ -25,7 +25,8 @@ object AudioAligner {
 
     /**
      * Finds the stretches of speech in [samples], treating any quiet stretch at least
-     * [minSilenceMs] long as a gap between sentences.
+     * [minSilenceMs] long as a gap between sentences. Convenience for tests and short clips; the
+     * app itself hands over a loudness envelope so it never holds a whole recording in memory.
      */
     fun detectSpeechSegments(
         samples: ShortArray,
@@ -38,8 +39,6 @@ object AudioAligner {
         val frameSize = max(1, sampleRate * FRAME_MS / 1000)
         val frameCount = samples.size / frameSize
         if (frameCount == 0) return emptyList()
-
-        // Loudness of each 20ms frame, in dB, relative to full scale.
         val loudness = DoubleArray(frameCount) { f ->
             var sum = 0.0
             val from = f * frameSize
@@ -51,6 +50,18 @@ object AudioAligner {
             val rms = sqrt(sum / frameSize)
             if (rms <= 1e-7) -120.0 else 20.0 * kotlin.math.log10(rms)
         }
+        return detectSpeechSegmentsInEnvelope(loudness, minSilenceMs, minSpeechMs, silenceThresholdDb)
+    }
+
+    /** Same thing, from 20ms loudness values (dB) instead of samples. */
+    fun detectSpeechSegmentsInEnvelope(
+        loudness: DoubleArray,
+        minSilenceMs: Int = 250,
+        minSpeechMs: Int = 120,
+        silenceThresholdDb: Double = -38.0,
+    ): List<SpeechSegment> {
+        if (loudness.isEmpty()) return emptyList()
+        val frameCount = loudness.size
 
         // A frame is speech when it is clearly louder than the quiet parts of this particular file,
         // so a quiet recording and a loud one both work.

@@ -3,23 +3,31 @@ package com.example.domain
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.os.SystemClock
 import com.example.util.CrashLog
-import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Reads an audio file into mono 16-bit samples so [AudioAligner] can find where the sentences are.
+ * Turns an audio file into a loudness envelope: one value every 20ms, in dB.
  *
- * Everything here is guarded: if the file cannot be decoded the caller gets null and the reader
- * keeps the timeline it already had.
+ * The envelope is all the sentence alignment needs, and it is small: a twelve minute recording is
+ * about 36,000 numbers, where the decoded samples would be well over a hundred megabytes and would
+ * take the app down on a phone. Nothing here keeps the audio itself.
+ *
+ * Everything is guarded: if the file cannot be decoded the caller gets null and the reader keeps the
+ * timeline it already had.
  */
 object AudioSamples {
 
-    data class Decoded(val samples: ShortArray, val sampleRate: Int)
+    const val FRAME_MS = 20
+
+    data class Envelope(val loudnessDb: DoubleArray, val frameMs: Int) {
+        val durationMs: Long get() = loudnessDb.size.toLong() * frameMs
+    }
 
     /** Called with 0..100 so the reader can show how far the alignment has got. */
-    fun decodeToMono(path: String, onProgress: (Int) -> Unit = {}): Decoded? {
+    fun envelopeFor(path: String, onProgress: (Int) -> Unit = {}): Envelope? {
         return try {
             decode(path, onProgress)
         } catch (e: Exception) {
@@ -28,7 +36,7 @@ object AudioSamples {
         }
     }
 
-    private fun decode(path: String, onProgress: (Int) -> Unit): Decoded? {
+    private fun decode(path: String, onProgress: (Int) -> Unit): Envelope? {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
@@ -41,19 +49,33 @@ object AudioSamples {
             val format = extractor.getTrackFormat(trackIndex)
             val mime = format.getString(MediaFormat.KEY_MIME) ?: return null
             val totalUs = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0L
-            var sampleRate = if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) format.getInteger(MediaFormat.KEY_SAMPLE_RATE) else 22_050
-            var channels = if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) else 1
+            var sampleRate = if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            } else {
+                22_050
+            }
+            var channels = if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            } else {
+                1
+            }
 
             codec = MediaCodec.createDecoderByType(mime)
             codec.configure(format, null, null, 0)
             codec.start()
 
-            val out = ByteArrayOutputStream(1 shl 20)
+            val frames = LoudnessFrames(sampleRate, channels)
             val info = MediaCodec.BufferInfo()
             var sawInputEnd = false
             var lastStep = -1
+            var stalled = 0
+            val deadline = SystemClock.elapsedRealtime() + MAX_DECODE_MS
 
             while (true) {
+                if (SystemClock.elapsedRealtime() > deadline) {
+                    CrashLog.crumb("audio decode hit its time limit after ${frames.count} frames")
+                    break
+                }
                 if (!sawInputEnd) {
                     val inIndex = codec.dequeueInputBuffer(10_000)
                     if (inIndex >= 0) {
@@ -72,17 +94,28 @@ object AudioSamples {
                 when (val outIndex = codec.dequeueOutputBuffer(info, 10_000)) {
                     MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         val of = codec.outputFormat
-                        if (of.containsKey(MediaFormat.KEY_SAMPLE_RATE)) sampleRate = of.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-                        if (of.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) channels = of.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                        if (of.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                            sampleRate = of.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                        }
+                        if (of.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                            channels = of.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                        }
+                        frames.resize(sampleRate, channels)
                     }
-                    MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
+                    MediaCodec.INFO_TRY_AGAIN_LATER -> {
+                        // If the decoder stops producing after the input ended, stop waiting.
+                        if (sawInputEnd) {
+                            stalled++
+                            if (stalled > 50) break
+                        }
+                    }
                     else -> if (outIndex >= 0) {
+                        stalled = 0
                         val buffer = codec.getOutputBuffer(outIndex)
                         if (buffer != null && info.size > 0) {
-                            val chunk = ByteArray(info.size)
                             buffer.position(info.offset)
-                            buffer.get(chunk, 0, info.size)
-                            out.write(chunk)
+                            buffer.limit(info.offset + info.size)
+                            frames.consume(buffer)
                         }
                         codec.releaseOutputBuffer(outIndex, false)
                         if (totalUs > 0L) {
@@ -96,10 +129,11 @@ object AudioSamples {
                     }
                 }
             }
+
+            val envelope = frames.toEnvelope()
+            if (envelope == null || envelope.durationMs < 2_000L) return null
             onProgress(100)
-            val samples = toMono(out.toByteArray(), channels)
-            if (samples.size < sampleRate) return null // under a second of audio is not worth aligning
-            return Decoded(samples, sampleRate)
+            return envelope
         } finally {
             runCatching { codec?.stop() }
             runCatching { codec?.release() }
@@ -107,20 +141,73 @@ object AudioSamples {
         }
     }
 
-    /** Averages the channels into one, which is all the silence detection needs. */
-    private fun toMono(pcm: ByteArray, channels: Int): ShortArray {
-        if (pcm.isEmpty()) return ShortArray(0)
-        val buffer = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN)
-        val all = ShortArray(pcm.size / 2)
-        buffer.asShortBuffer().get(all)
-        if (channels <= 1) return all
-        val frames = all.size / channels
-        val mono = ShortArray(frames)
-        for (i in 0 until frames) {
-            var sum = 0
-            for (c in 0 until channels) sum += all[i * channels + c].toInt()
-            mono[i] = (sum / channels).toShort()
+    // Kept under the caller's two minute budget so the decoder stops itself first.
+    private const val MAX_DECODE_MS = 100_000L
+
+    /**
+     * Folds decoded audio into 20ms loudness values as it arrives, mixing channels down and carrying
+     * the leftover samples of a partly filled frame into the next chunk.
+     */
+    private class LoudnessFrames(sampleRate: Int, channels: Int) {
+        private var sampleRate = sampleRate
+        private var channels = channels.coerceAtLeast(1)
+        private var frameSize = frameSizeFor(sampleRate)
+        private var values = DoubleArray(4096)
+        private var frameSum = 0.0
+        private var frameSamples = 0
+        private var shorts = ShortArray(0)
+
+        var count = 0
+            private set
+
+        fun resize(newRate: Int, newChannels: Int) {
+            // The output format arrives once, before any real data; just adopt it.
+            sampleRate = newRate
+            channels = newChannels.coerceAtLeast(1)
+            frameSize = frameSizeFor(sampleRate)
         }
-        return mono
+
+        fun consume(buffer: ByteBuffer) {
+            val shortsNeeded = buffer.remaining() / 2
+            if (shorts.size < shortsNeeded) shorts = ShortArray(shortsNeeded)
+            buffer.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(shorts, 0, shortsNeeded)
+            var i = 0
+            while (i + channels <= shortsNeeded) {
+                var sum = 0
+                for (c in 0 until channels) sum += shorts[i + c].toInt()
+                val mono = (sum / channels) / 32768.0
+                frameSum += mono * mono
+                frameSamples++
+                if (frameSamples >= frameSize) {
+                    addFrame(frameSum, frameSamples)
+                    frameSum = 0.0
+                    frameSamples = 0
+                }
+                i += channels
+            }
+            // A trailing partial frame of fewer samples than there are channels is dropped; it is
+            // a fraction of a millisecond and does not move a sentence.
+        }
+
+        private fun addFrame(sum: Double, samples: Int) {
+            if (count >= values.size) values = values.copyOf(values.size * 2)
+            val rms = kotlin.math.sqrt(sum / samples)
+            values[count++] = if (rms <= 1e-7) -120.0 else 20.0 * kotlin.math.log10(rms)
+            if (count >= MAX_FRAMES) {
+                throw IllegalStateException("recording longer than the aligner supports")
+            }
+        }
+
+        fun toEnvelope(): Envelope? {
+            if (count == 0) return null
+            return Envelope(values.copyOf(count), FRAME_MS)
+        }
+
+        private fun frameSizeFor(rate: Int) = (rate * FRAME_MS / 1000).coerceAtLeast(1)
+
+        companion object {
+            /** 20ms frames for about eleven hours of audio. */
+            const val MAX_FRAMES = 2_000_000
+        }
     }
 }

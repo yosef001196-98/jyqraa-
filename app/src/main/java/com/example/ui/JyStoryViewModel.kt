@@ -342,8 +342,8 @@ class JyStoryViewModel(
         audioPath: String,
     ): Timeline? {
         _readerState.value = _readerState.value.copy(aligningProgress = 0)
-        val decoded = withContext(Dispatchers.IO) {
-            AudioSamples.decodeToMono(audioPath) { pct ->
+        val envelope = withContext(Dispatchers.IO) {
+            AudioSamples.envelopeFor(audioPath) { pct ->
                 viewModelScope.launch {
                     val current = _readerState.value
                     if (current.chapter?.id == chapter.id) {
@@ -352,10 +352,10 @@ class JyStoryViewModel(
                 }
             }
         } ?: return null
-        val durationMs = decoded.samples.size.toLong() * 1000L / decoded.sampleRate
+        val durationMs = envelope.durationMs
         if (durationMs <= 0L) return null
         val segments = withContext(Dispatchers.Default) {
-            AudioAligner.detectSpeechSegments(decoded.samples, decoded.sampleRate)
+            AudioAligner.detectSpeechSegmentsInEnvelope(envelope.loudnessDb)
         }
         if (segments.size < 2) return null
 

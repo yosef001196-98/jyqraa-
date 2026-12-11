@@ -94,6 +94,28 @@ class AudioAlignerTest {
     }
 
     @Test
+    fun envelopeRouteMatchesTheSampleRoute() {
+        // The app decodes straight to a loudness envelope; the result must be the same as working
+        // from raw samples, which is what the other tests use.
+        val (pcm, truth) = recording(bursts = 10)
+        val fromSamples = AudioAligner.detectSpeechSegments(pcm, sampleRate)
+        val frameSize = sampleRate * 20 / 1000
+        val frames = pcm.size / frameSize
+        val envelope = DoubleArray(frames) { f ->
+            var sum = 0.0
+            for (i in f * frameSize until (f + 1) * frameSize) {
+                val v = pcm[i] / 32768.0
+                sum += v * v
+            }
+            val rms = kotlin.math.sqrt(sum / frameSize)
+            if (rms <= 1e-7) -120.0 else 20.0 * kotlin.math.log10(rms)
+        }
+        val fromEnvelope = AudioAligner.detectSpeechSegmentsInEnvelope(envelope)
+        assertEquals(fromSamples, fromEnvelope)
+        assertEquals(truth.size, fromEnvelope.size)
+    }
+
+    @Test
     fun emptyRecordingFallsBackToEvenSpread() {
         val aligned = AudioAligner.alignSentences(List(4) { 5.0 }, emptyList(), 40_000L)
         assertEquals(4, aligned.size)
