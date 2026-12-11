@@ -88,8 +88,19 @@ log "running the rest of the tests"
 TEST_EXIT=$?
 
 # ---- 3. the screenshots, out of the device ----
+# A connected test run uninstalls the app when it ends, and the screenshots live in the app's own
+# internal storage, so they would go with it. They are taken here instead, by am instrument, on an
+# app that stays installed until this script pulls them.
+log "taking the screenshots of the running app"
+TEST_APK=$(ls app/build/outputs/apk/androidTest/debug/*.apk 2>/dev/null | head -1)
+adb install -r app/build/outputs/apk/debug/app-debug.apk || true
+if [ -n "$TEST_APK" ]; then adb install -r "$TEST_APK" || true; fi
+adb shell am instrument -w \
+  -e class "com.example.RealAndroidTest#f_screensOfTheRunningApp" \
+  "$PKG.test/androidx.test.runner.AndroidJUnitRunner" || true
+
 mkdir -p screenshots
-adb shell run-as "$PKG" ls files/screens || true
+adb shell run-as "$PKG" ls -l files/screens || true
 for name in $(adb shell run-as "$PKG" ls files/screens 2>/dev/null | tr -d '\r'); do
   adb exec-out run-as "$PKG" cat "files/screens/$name" > "screenshots/$name" || true
 done

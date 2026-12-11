@@ -56,14 +56,24 @@ class MigratedDataTest {
     }
 
     @Test
-    fun theOldTranslatedLineSurvivesAndStillReadsOffline() = runBlocking {
-        val lines = repository.savedLines.first()
-        val line = lines.firstOrNull { it.sourceText.contains("gravel had been raked") }
-        assertNotNull("The translated line from the previous version is gone", line)
-        assertTrue("The line lost its Arabic", line!!.arabicText.contains("الحصى"))
+    fun theOldTranslationStillReadsOffline() = runBlocking {
+        // The previous version kept every line it had already translated in line_translations, and
+        // the reader reads that cache before it asks the network. If the upgrade dropped or rebuilt
+        // that table he would pay for the same sentence twice and lose it offline, so the cache is
+        // the data from the old version worth proving here. (saved_lines is new in this version and
+        // holds only the lines he chooses to save, so it has nothing from the old one to carry over.)
+        val source = "The gravel had been raked that morning."
+        val fromCache = repository.translateSentencesForReading(listOf(source))
+        assertEquals(
+            "The Arabic the previous version saved is not being read from the cache after the upgrade",
+            "كان الحصى قد مُشِّط في ذلك الصباح.",
+            fromCache[source],
+        )
 
-        // The cache the reader reads from must still answer without a connection.
-        val fromCache = repository.translateSentencesForReading(listOf(line.sourceText))
-        assertEquals("The cached translation is not being used", line.arabicText, fromCache[line.sourceText])
+        // The saved-lines list is new: after the upgrade it has to exist and be empty, not missing.
+        assertTrue(
+            "The saved-lines list is not readable after the upgrade",
+            repository.savedLines.first().isEmpty(),
+        )
     }
 }
