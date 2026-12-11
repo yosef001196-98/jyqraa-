@@ -430,6 +430,22 @@ class JyStoryViewModel(
         _readerState.update { it.copy(currentSentenceIndex = index) }
     }
 
+    /** Puts the Arabic already cached on the phone into the state, by sentence index. */
+    private fun hydrateFromCache(sentences: List<ParsedSentence>) {
+        val texts = sentences.map { it.text }
+        if (texts.isEmpty()) return
+        val chapterId = _readerState.value.chapter?.id ?: return
+        viewModelScope.launch {
+            val cached = runCatching { repository.cachedTranslations(texts) }.getOrDefault(emptyMap())
+            if (cached.isEmpty() || _readerState.value.chapter?.id != chapterId) return@launch
+            val byIndex = mutableMapOf<Int, String>()
+            texts.forEachIndexed { index, text -> cached[text.trim()]?.let { byIndex[index] = it } }
+            if (byIndex.isEmpty()) return@launch
+            translatedSentences += cached.keys
+            _readerState.update { state -> state.copy(sentenceTranslations = byIndex + state.sentenceTranslations) }
+        }
+    }
+
     /**
      * Translates the rest of the chapter in the background, a few sentences at a time, so the
      * Arabic is already there when he reaches it and is cached on the phone for the next read.
@@ -754,6 +770,10 @@ class JyStoryViewModel(
 
         CrashLog.crumb("reader opened chapter=${chapter.id} sentences=${sentences.size} idx=$initialIdx")
         startAutoAlign(chapter, sentences)
+        // Anything already translated on this phone comes back into the state first: the reader
+        // draws from this map, and a sentence counted as "known" without being in it is a sentence
+        // with no Arabic under it.
+        hydrateFromCache(sentences)
         // Ask for the sentence he is on now, whatever the previous chapter left behind.
         requestSentenceTranslations(initialIdx)
         prefetchChapterTranslations()

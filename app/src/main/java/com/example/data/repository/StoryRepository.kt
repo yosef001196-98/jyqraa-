@@ -301,6 +301,22 @@ class StoryRepository(
      * offline. Whatever is left goes out as one small request. A failure returns what was cached
      * and says nothing: the reader must never show him an error because a translation was slow.
      */
+    /**
+     * What is already on the phone for these sentences, without asking anyone.
+     *
+     * The reader uses this when it opens a chapter: a sentence translated in an earlier chapter, or
+     * on an earlier read, is shown straight away instead of waiting for a request that will only
+     * come back with what the cache already had.
+     */
+    suspend fun cachedTranslations(texts: List<String>): Map<String, String> = withContext(Dispatchers.IO) {
+        val out = mutableMapOf<String, String>()
+        texts.map { it.trim() }.filter { it.isNotEmpty() }.distinct().forEach { text ->
+            val cached = runCatching { wordDao.getLineTranslation(text)?.arabicText }.getOrNull()
+            if (!cached.isNullOrBlank()) out[text] = cached
+        }
+        out
+    }
+
     suspend fun translateSentencesForReading(texts: List<String>): Map<String, String> = withContext(Dispatchers.IO) {
         val wanted = texts.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         if (wanted.isEmpty()) return@withContext emptyMap()
