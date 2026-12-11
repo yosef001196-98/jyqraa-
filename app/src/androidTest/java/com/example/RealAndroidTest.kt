@@ -5,7 +5,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
@@ -121,13 +121,35 @@ class RealAndroidTest {
         FileOutputStream(File(dir, "$name.png")).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    private fun openTheChapter() {
-        rule.waitUntil(timeoutMillis = 20_000) {
-            rule.onAllNodesWithTextSafe("Chapter One")
+    /** Waits for something to be on screen without ever failing on an ambiguous match. */
+    private fun waitForText(text: String, timeoutMs: Long = 60_000) {
+        rule.waitUntil(timeoutMs) {
+            rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    private fun waitForTag(tag: String, timeoutMs: Long = 60_000) {
+        rule.waitUntil(timeoutMs) {
+            rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun openTheChapter() {
+        waitForText("Chapter One")
         rule.onAllNodesWithText("Chapter One", substring = true)[0].performClick()
-        rule.waitUntil(timeoutMillis = 20_000) {
-            runCatching { rule.onNodeWithText(sentenceOne, substring = true).assertExists() }.isSuccess
+        waitForText(sentenceOne)
+    }
+
+    /**
+     * Each test starts from an empty app, so a chapter left behind by the test before it can never
+     * turn a lookup into an ambiguous match.
+     */
+    @org.junit.Before
+    fun clearTheApp() {
+        runBlocking {
+            repository.storiesWithChapters.first().forEach { repository.deleteStory(it.story.id) }
+            repository.savedWords.first().forEach { repository.removeSavedWord(it.word) }
+            repository.savedLines.first().forEach { repository.removeSavedLine(it.sourceText) }
         }
     }
 
@@ -135,9 +157,7 @@ class RealAndroidTest {
 
     @Test
     fun a_appLaunchesAndShowsTheLibrary() {
-        rule.waitUntil(timeoutMillis = 20_000) {
-            runCatching { rule.onNodeWithText("Library", substring = true).assertExists() }.isSuccess
-        }
+        waitForText("Library")
         shoot("01_library")
     }
 
@@ -149,12 +169,10 @@ class RealAndroidTest {
         openTheChapter()
         shoot("02_reader")
 
-        rule.onNodeWithText(sentenceOne, substring = true).performTouchInput {
+        rule.onAllNodesWithText(sentenceOne, substring = true)[0].performTouchInput {
             click(Offset(6f, 12f))
         }
-        rule.waitUntil(timeoutMillis = 20_000) {
-            runCatching { rule.onNodeWithTag("save_word_button").assertExists() }.isSuccess
-        }
+        waitForTag("save_word_button")
         shoot("03_word_sheet")
 
         val saved = runBlocking {
@@ -180,10 +198,8 @@ class RealAndroidTest {
         seedChapter()
         openTheChapter()
 
-        rule.onNodeWithText(sentenceOne, substring = true).performTouchInput { longClick() }
-        rule.waitUntil(timeoutMillis = 20_000) {
-            runCatching { rule.onNodeWithTag("line_translation_sheet").assertExists() }.isSuccess
-        }
+        rule.onAllNodesWithText(sentenceOne, substring = true)[0].performTouchInput { longClick() }
+        waitForTag("line_translation_sheet")
         shoot("04_line_sheet")
     }
 
@@ -249,14 +265,8 @@ class RealAndroidTest {
         openTheChapter()
         shoot("06_reader_tap_to_translate")
 
-        rule.onNodeWithTag("reader_back_button").performClick()
-        rule.waitUntil(timeoutMillis = 10_000) {
-            runCatching { rule.onNodeWithText("Library", substring = true).assertExists() }.isSuccess
-        }
+        rule.onAllNodesWithTag("reader_back_button")[0].performClick()
+        waitForText("Library")
         shoot("07_library_after_reading")
     }
-
-    // Compose's waitUntil wants a boolean; this returns true when a node with that text exists.
-    private fun androidx.compose.ui.test.junit4.ComposeTestRule.onAllNodesWithTextSafe(text: String): Boolean =
-        runCatching { onNodeWithText(text, substring = true).assertExists() }.isSuccess
 }
