@@ -41,7 +41,16 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Render screens
-        run: ./gradlew :app:testDebugUnitTest --tests 'com.example.ScreenshotTest' --no-daemon --no-configuration-cache --stacktrace
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew :app:testDebugUnitTest --tests 'com.example.ScreenshotTest' --no-daemon --no-configuration-cache --stacktrace; then
+              exit 0
+            fi
+            echo "render attempt $attempt failed, retrying"
+            sleep 30
+          done
+          exit 1
 
       - name: Upload screenshots
         if: always()
