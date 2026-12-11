@@ -601,6 +601,7 @@ fun ReaderScreen(
     readerState.lineTranslation?.let { line ->
         LineTranslationSheet(state = line, onDismiss = onDismissLineTranslation)
     }
+
 }
 
 @Composable

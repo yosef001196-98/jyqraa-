@@ -89,6 +89,25 @@ interface WordDao {
     @Query("UPDATE saved_words SET masteryLevel = :level WHERE word = :word")
     suspend fun updateMasteryLevel(word: String, level: Int)
 
+    /** One answered review card: new level, one more review, and the time it was answered. */
+    @Query(
+        "UPDATE saved_words SET masteryLevel = :level, reviewCount = reviewCount + 1, " +
+            "lastReviewedAt = :reviewedAt WHERE word = :word",
+    )
+    suspend fun markReviewed(word: String, level: Int, reviewedAt: Long)
+
+    @Query("SELECT * FROM saved_lines ORDER BY savedAt DESC")
+    fun observeSavedLines(): Flow<List<SavedLineEntity>>
+
+    @Query("SELECT * FROM saved_lines ORDER BY savedAt DESC")
+    suspend fun getAllSavedLines(): List<SavedLineEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertLine(line: SavedLineEntity)
+
+    @Query("DELETE FROM saved_lines WHERE sourceText = :sourceText")
+    suspend fun deleteLine(sourceText: String)
+
     @Query("DELETE FROM saved_words WHERE LOWER(word) = LOWER(:word)")
     suspend fun deleteWord(word: String)
 

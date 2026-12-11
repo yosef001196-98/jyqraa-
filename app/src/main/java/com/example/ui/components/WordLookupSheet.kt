@@ -164,6 +164,15 @@ fun WordLookupSheet(
                 )
             }
 
+            // Looking a word up is what saves it now, so say so instead of asking for a second tap.
+            if (isSaved && !selection.isLoading) {
+                Text(
+                    text = "In your dictionary. It will come up in your daily review.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
             Spacer(Modifier.height(2.dp))
 
             Row(
@@ -200,10 +209,10 @@ fun WordLookupSheet(
                 ) {
                     Icon(
                         imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
-                        contentDescription = if (isSaved) "Remove saved word" else "Save word",
+                        contentDescription = if (isSaved) "Remove from dictionary" else "Save word",
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text(if (isSaved) "Saved" else "Save word", fontWeight = FontWeight.ExtraBold)
+                    Text(if (isSaved) "In dictionary" else "Save word", fontWeight = FontWeight.ExtraBold)
                 }
             }
         }

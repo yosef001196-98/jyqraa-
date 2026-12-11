@@ -10,6 +10,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.JyStoryApplication
 import com.example.data.local.ChapterEntity
 import com.example.data.local.ReaderSettings
+import com.example.data.local.SavedLineEntity
 import com.example.data.local.SavedWordEntity
 import com.example.data.local.StoryEntity
 import com.example.data.local.StoryWithChapters
@@ -18,6 +19,7 @@ import com.example.data.repository.StoryRepository
 import com.example.domain.AudioAligner
 import com.example.domain.AudioSamples
 import com.example.domain.BackupSerializer
+import com.example.domain.DailyReview
 import com.example.domain.ImportedTextResult
 import com.example.domain.ParsedSentence
 import com.example.domain.SentenceParser
@@ -48,6 +50,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 enum class AppTab {
     LIBRARY,
     READER,
+    LEARN,
     WORDS,
     PRACTICE,
 }
@@ -105,6 +108,20 @@ data class ShareExportPayload(
 )
 
 /**
+ * The daily review: a handful of saved words, one card at a time, with the Arabic meaning and the
+ * sentence the word came from. Held here rather than in the screen so leaving the tab and coming
+ * back does not lose his place.
+ */
+data class ReviewUiState(
+    val active: Boolean = false,
+    val cards: List<SavedWordEntity> = emptyList(),
+    val index: Int = 0,
+    val revealed: Boolean = false,
+    val remembered: Int = 0,
+    val finished: Boolean = false,
+)
+
+/**
  * One switch for the automatic alignment. Set to false and rebuild to go back to the
  * duration-based timeline in a single build if it ever makes things worse on his phone.
  */
@@ -127,6 +144,9 @@ class JyStoryViewModel(
     val savedWords: StateFlow<List<SavedWordEntity>> = repository.savedWords
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val savedLines: StateFlow<List<SavedLineEntity>> = repository.savedLines
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val settings: StateFlow<ReaderSettings> = repository.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ReaderSettings())
 
@@ -137,6 +157,9 @@ class JyStoryViewModel(
 
     private val _readerState = MutableStateFlow(ReaderUiState())
     val readerState: StateFlow<ReaderUiState> = _readerState.asStateFlow()
+
+    private val _reviewState = MutableStateFlow(ReviewUiState())
+    val reviewState: StateFlow<ReviewUiState> = _reviewState.asStateFlow()
 
     private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
@@ -851,6 +874,25 @@ class JyStoryViewModel(
 
         viewModelScope.launch {
             val result = repository.lookupWord(cleanWord)
+
+            // Every word he looks up lands in his dictionary by itself. Tapping a word to hear it
+            // is looking it up, and asking him to press save as well is one tap too many.
+            if (!result.arabicMeaning.isNullOrBlank() || !result.englishDefinition.isNullOrBlank()) {
+                val story = _readerState.value.story
+                val chapter = _readerState.value.chapter
+                runCatching {
+                    repository.saveOrUpdateWord(
+                        word = cleanWord,
+                        lookup = result,
+                        contextSentence = sentenceText,
+                        storyTitle = story?.title,
+                        storyId = story?.id,
+                        chapterId = chapter?.id,
+                        chapterName = chapter?.name,
+                    )
+                }
+            }
+
             val currentSel = _readerState.value.selectedWord
             if (currentSel?.word == cleanWord && currentSel.sentenceIndex == sentenceIndex) {
                 _readerState.value = _readerState.value.copy(
@@ -877,6 +919,24 @@ class JyStoryViewModel(
         )
         viewModelScope.launch {
             val result = repository.translateLine(text)
+
+            // A translated line joins the dictionary too, so the phrase can be read again with
+            // no connection and shows up next to the single words.
+            if (!result.arabicText.isNullOrBlank()) {
+                val story = _readerState.value.story
+                val chapter = _readerState.value.chapter
+                runCatching {
+                    repository.saveTranslatedLine(
+                        sourceText = text,
+                        arabicText = result.arabicText,
+                        storyTitle = story?.title,
+                        storyId = story?.id,
+                        chapterId = chapter?.id,
+                        chapterName = chapter?.name,
+                    )
+                }
+            }
+
             val current = _readerState.value.lineTranslation
             // The reader may have long-pressed another line while this one was in flight.
             if (current?.sourceText != text) return@launch
@@ -906,19 +966,66 @@ class JyStoryViewModel(
         viewModelScope.launch {
             if (currentlySaved) {
                 repository.removeSavedWord(sel.word)
-                _toastEvents.tryEmit("Removed '${sel.word}' from words")
+                _toastEvents.tryEmit("Removed '${sel.word}' from your dictionary")
             } else {
+                val story = _readerState.value.story
+                val chapter = _readerState.value.chapter
                 repository.saveOrUpdateWord(
                     word = sel.word,
                     lookup = sel.lookupResult,
                     contextSentence = sel.contextSentence,
-                    storyTitle = _readerState.value.story?.title,
+                    storyTitle = story?.title,
+                    storyId = story?.id,
+                    chapterId = chapter?.id,
+                    chapterName = chapter?.name,
                 )
                 _toastEvents.tryEmit("Saved '${sel.word}'")
             }
         }
     }
 
+    fun deleteSavedLine(sourceText: String) {
+        viewModelScope.launch {
+            repository.removeSavedLine(sourceText)
+            _toastEvents.tryEmit("Removed that line from your dictionary")
+        }
+    }
+
+    // ---- Daily review ----
+
+    fun startDailyReview() {
+        val cards = DailyReview.session(savedWords.value, System.currentTimeMillis())
+        if (cards.isEmpty()) {
+            _toastEvents.tryEmit("Nothing due right now")
+            return
+        }
+        _reviewState.value = ReviewUiState(active = true, cards = cards)
+    }
+
+    fun revealReviewCard() {
+        val state = _reviewState.value
+        if (!state.active || state.finished) return
+        _reviewState.value = state.copy(revealed = true)
+    }
+
+    fun answerReviewCard(remembered: Boolean) {
+        val state = _reviewState.value
+        if (!state.active || state.finished) return
+        val card = state.cards.getOrNull(state.index) ?: return
+        viewModelScope.launch { repository.markWordReviewed(card.word, remembered) }
+        val nextIndex = state.index + 1
+        val finished = nextIndex >= state.cards.size
+        _reviewState.value = state.copy(
+            index = if (finished) state.cards.size - 1 else nextIndex,
+            revealed = false,
+            remembered = state.remembered + if (remembered) 1 else 0,
+            finished = finished,
+        )
+    }
+
+    fun closeDailyReview() {
+        _reviewState.value = ReviewUiState()
+    }
     fun deleteSavedWord(word: String) {
         viewModelScope.launch {
             repository.removeSavedWord(word)

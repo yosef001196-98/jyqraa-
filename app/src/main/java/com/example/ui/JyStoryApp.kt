@@ -50,6 +50,7 @@ import com.example.util.CrashLog
 import com.example.data.local.StoryEntity
 import com.example.ui.components.ChapterEditorSheet
 import com.example.ui.components.RenameStoryDialog
+import com.example.ui.screens.LearnScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.PracticeScreen
 import com.example.ui.screens.ReaderScreen
@@ -65,6 +66,8 @@ fun JyStoryApp(viewModel: JyStoryViewModel) {
     val context = LocalContext.current
     val stories by viewModel.stories.collectAsStateWithLifecycle()
     val savedWords by viewModel.savedWords.collectAsStateWithLifecycle()
+    val savedLines by viewModel.savedLines.collectAsStateWithLifecycle()
+    val reviewState by viewModel.reviewState.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val playerState by viewModel.playerState.collectAsStateWithLifecycle()
     val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
@@ -115,15 +118,19 @@ fun JyStoryApp(viewModel: JyStoryViewModel) {
         }
     }
 
-    BackHandler(enabled = currentTab != AppTab.LIBRARY) {
-        if (readerState.syncMode != null) {
-            viewModel.finishSyncMode(save = true)
-        } else if (readerState.selectedWord != null) {
-            viewModel.dismissWordSelection()
-        } else if (readerState.lineTranslation != null) {
-            viewModel.dismissLineTranslation()
-        } else {
-            viewModel.selectTab(AppTab.LIBRARY)
+    BackHandler(
+        enabled = reviewState.active ||
+            readerState.syncMode != null ||
+            readerState.selectedWord != null ||
+            readerState.lineTranslation != null ||
+            currentTab != AppTab.LIBRARY,
+    ) {
+        when {
+            reviewState.active -> viewModel.closeDailyReview()
+            readerState.syncMode != null -> viewModel.finishSyncMode(save = true)
+            readerState.selectedWord != null -> viewModel.dismissWordSelection()
+            readerState.lineTranslation != null -> viewModel.dismissLineTranslation()
+            else -> viewModel.selectTab(AppTab.LIBRARY)
         }
     }
 
@@ -140,7 +147,6 @@ fun JyStoryApp(viewModel: JyStoryViewModel) {
                     if (!useNavRail) {
                         JyBottomNavBar(
                             currentTab = currentTab,
-                            wordsCount = savedWords.size,
                             onSelectTab = viewModel::selectTab,
                         )
                     }
@@ -154,7 +160,6 @@ fun JyStoryApp(viewModel: JyStoryViewModel) {
                     if (useNavRail) {
                         JyNavRail(
                             currentTab = currentTab,
-                            wordsCount = savedWords.size,
                             onSelectTab = viewModel::selectTab,
                         )
                     }
@@ -220,14 +225,28 @@ fun JyStoryApp(viewModel: JyStoryViewModel) {
                             onExportSrt = viewModel::exportChapterSrt,
                         )
 
+                        AppTab.LEARN -> LearnScreen(
+                            words = savedWords,
+                            lines = savedLines,
+                            reviewState = reviewState,
+                            onStartReview = viewModel::startDailyReview,
+                            onRevealCard = viewModel::revealReviewCard,
+                            onAnswerCard = viewModel::answerReviewCard,
+                            onCloseReview = viewModel::closeDailyReview,
+                            onPronounce = viewModel::pronounceText,
+                            onOpenDictionary = { viewModel.selectTab(AppTab.WORDS) },
+                        )
+
                         AppTab.WORDS -> WordsScreen(
                             words = savedWords,
+                            lines = savedLines,
                             onPronounce = viewModel::pronounceText,
                             onToggleMastered = { w ->
                                 val next = if (w.masteryLevel >= 2) 0 else 2
                                 viewModel.updateWordMastery(w.word, next)
                             },
                             onDeleteWord = viewModel::deleteSavedWord,
+                            onDeleteLine = viewModel::deleteSavedLine,
                             onExportWords = viewModel::exportWordsTxt,
                         )
 
@@ -294,7 +313,6 @@ fun JyStoryApp(viewModel: JyStoryViewModel) {
 @Composable
 private fun JyBottomNavBar(
     currentTab: AppTab,
-    wordsCount: Int,
     onSelectTab: (AppTab) -> Unit,
 ) {
     NavigationBar(
@@ -304,7 +322,8 @@ private fun JyBottomNavBar(
         val navItems = listOf(
             Triple(AppTab.LIBRARY, "Library", Icons.Rounded.LibraryBooks to Icons.Outlined.LibraryBooks),
             Triple(AppTab.READER, "Reader", Icons.Rounded.MenuBook to Icons.Outlined.MenuBook),
-            Triple(AppTab.WORDS, if (wordsCount > 0) "Words ($wordsCount)" else "Words", Icons.Rounded.Bookmark to Icons.Outlined.BookmarkBorder),
+            Triple(AppTab.LEARN, "Learn", Icons.Rounded.School to Icons.Outlined.School),
+            Triple(AppTab.WORDS, "Words", Icons.Rounded.Bookmark to Icons.Outlined.BookmarkBorder),
             Triple(AppTab.PRACTICE, "Practice", Icons.Rounded.School to Icons.Outlined.School),
         )
         navItems.forEach { (tab, label, icons) ->
@@ -339,7 +358,6 @@ private fun JyBottomNavBar(
 @Composable
 private fun JyNavRail(
     currentTab: AppTab,
-    wordsCount: Int,
     onSelectTab: (AppTab) -> Unit,
 ) {
     NavigationRail(
@@ -348,7 +366,8 @@ private fun JyNavRail(
         val navItems = listOf(
             Triple(AppTab.LIBRARY, "Library", Icons.Rounded.LibraryBooks to Icons.Outlined.LibraryBooks),
             Triple(AppTab.READER, "Reader", Icons.Rounded.MenuBook to Icons.Outlined.MenuBook),
-            Triple(AppTab.WORDS, if (wordsCount > 0) "Words ($wordsCount)" else "Words", Icons.Rounded.Bookmark to Icons.Outlined.BookmarkBorder),
+            Triple(AppTab.LEARN, "Learn", Icons.Rounded.School to Icons.Outlined.School),
+            Triple(AppTab.WORDS, "Words", Icons.Rounded.Bookmark to Icons.Outlined.BookmarkBorder),
             Triple(AppTab.PRACTICE, "Practice", Icons.Rounded.School to Icons.Outlined.School),
         )
         navItems.forEach { (tab, label, icons) ->

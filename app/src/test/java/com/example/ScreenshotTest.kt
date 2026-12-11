@@ -10,7 +10,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import com.example.data.local.ChapterEntity
+import com.example.data.local.SavedLineEntity
 import com.example.data.local.SavedWordEntity
 import com.example.data.local.StoryWithChapters
 import com.example.data.local.ReaderSettings
@@ -19,8 +22,10 @@ import com.example.domain.ParsedSentence
 import com.example.player.PlayerPlaybackState
 import com.example.ui.LineTranslationState
 import com.example.ui.ReaderUiState
+import com.example.ui.ReviewUiState
 import com.example.ui.components.LineTranslationBody
 import com.example.ui.SyncModeState
+import com.example.ui.screens.LearnScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.ReaderScreen
 import com.example.ui.screens.WordsScreen
@@ -359,4 +364,146 @@ class ScreenshotTest {
             }
         }
     }
+
+    // ---- learning mode: the dictionary and the daily review ----
+
+    private fun chapterWords(): List<SavedWordEntity> = listOf(
+        SavedWordEntity(
+            word = "gravel", arabicMeaning = "حَصى", englishDefinition = "small stones",
+            partOfSpeech = "noun", contextSentence = "The gravel had been raked that morning.",
+            masteryLevel = 0, savedAt = 0L, chapterId = "c1", chapterName = "Chapter One - The Open Gate",
+            storyId = "s1", storyTitle = "The Open Gate", phonetic = "/ˈɡræv.əl/",
+        ),
+        SavedWordEntity(
+            word = "soak", arabicMeaning = "يَتَشَرَّب", englishDefinition = "to make or become wet",
+            partOfSpeech = "verb", contextSentence = "long enough for the rain to soak through her coat",
+            masteryLevel = 2, savedAt = 0L, chapterId = "c1", chapterName = "Chapter One - The Open Gate",
+            storyId = "s1", storyTitle = "The Open Gate",
+        ),
+        SavedWordEntity(
+            word = "rake", arabicMeaning = "يُمَشِّط", englishDefinition = "to gather with a rake",
+            contextSentence = "she could see the lines where the rake had been drawn",
+            masteryLevel = 0, savedAt = 0L, chapterId = "c1", chapterName = "Chapter One - The Open Gate",
+            storyId = "s1", storyTitle = "The Open Gate",
+        ),
+        SavedWordEntity(
+            word = "wire", arabicMeaning = "سِلْك", contextSentence = "the gate had been tied shut with wire",
+            masteryLevel = 1, savedAt = 0L, chapterId = "c1", chapterName = "Chapter One - The Open Gate",
+            storyId = "s1", storyTitle = "The Open Gate",
+        ),
+    )
+
+    private fun savedLines(): List<SavedLineEntity> = listOf(
+        SavedLineEntity(
+            sourceText = "She stood there long enough for the rain to soak through her coat and reach her shoulders.",
+            arabicText = "وقفت هناك بما يكفي لينفذ المطر من معطفها ويصل إلى كتفيها.",
+            storyTitle = "The Open Gate", storyId = "s1", chapterId = "c1",
+            chapterName = "Chapter One - The Open Gate", savedAt = 0L,
+        ),
+        SavedLineEntity(
+            sourceText = "The gravel had been raked that morning; she could see the lines where the rake had been drawn.",
+            arabicText = "كان الحصى قد مُشِّط في ذلك الصباح؛ كانت ترى الخطوط التي رسمتها الممشطة.",
+            storyTitle = "The Open Gate", storyId = "s1", chapterId = "c1",
+            chapterName = "Chapter One - The Open Gate", savedAt = 0L,
+        ),
+    )
+
+    /** setContent, click through a few test tags, then draw: proves the taps really switch screens. */
+    private fun shootAfterTaps(name: String, tags: List<String>, content: @Composable () -> Unit) {
+        try {
+            rule.mainClock.autoAdvance = false
+            rule.setContent { JyStoryTheme(themeMode = ReaderThemeMode.LIGHT) { content() } }
+            rule.mainClock.advanceTimeBy(1200)
+            tags.forEach { tag ->
+                rule.onNodeWithTag(tag).performClick()
+                rule.mainClock.advanceTimeBy(600)
+            }
+            capture(name)
+        } catch (e: Throwable) {
+            File(dir(), "${name}_error.txt").writeText(e.stackTraceToString())
+        }
+    }
+
+    private fun capture(name: String) {
+        val view: View = rule.activity.window.decorView
+        if (view.width == 0 || view.height == 0) {
+            view.measure(
+                View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(2280, View.MeasureSpec.EXACTLY),
+            )
+            view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+        }
+        val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bmp))
+        File(dir(), "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        File(dir(), "${name}_info.txt").writeText("bitmap ${bmp.width}x${bmp.height}\n")
+    }
+
+    private fun learn(
+        reviewState: ReviewUiState = ReviewUiState(),
+        words: List<SavedWordEntity> = chapterWords(),
+        lines: List<SavedLineEntity> = savedLines(),
+    ) = @Composable {
+        LearnScreen(
+            words = words,
+            lines = lines,
+            reviewState = reviewState,
+            onStartReview = {},
+            onRevealCard = {},
+            onAnswerCard = {},
+            onCloseReview = {},
+            onPronounce = {},
+            onOpenDictionary = {},
+        )
+    }
+
+    @Test
+    fun learnHome() {
+        shoot("learn_home") { learn()() }
+    }
+
+    @Test
+    fun learnReviewCard() {
+        shoot("learn_review_card") {
+            learn(ReviewUiState(active = true, cards = chapterWords()))()
+        }
+    }
+
+    @Test
+    fun learnReviewRevealed() {
+        shoot("learn_review_revealed") {
+            learn(ReviewUiState(active = true, cards = chapterWords(), revealed = true))()
+        }
+    }
+
+    @Test
+    fun learnReviewDone() {
+        shoot("learn_review_done") {
+            learn(
+                ReviewUiState(
+                    active = true,
+                    cards = chapterWords(),
+                    index = 3,
+                    remembered = 3,
+                    finished = true,
+                ),
+            )()
+        }
+    }
+
+    @Test
+    fun wordsLinesTab() {
+        shootAfterTaps("words_lines", listOf("dictionary_lines_tab")) {
+            WordsScreen(
+                words = chapterWords(),
+                lines = savedLines(),
+                onPronounce = {},
+                onToggleMastered = {},
+                onDeleteWord = {},
+                onExportWords = {},
+                onDeleteLine = {},
+            )
+        }
+    }
+
 }

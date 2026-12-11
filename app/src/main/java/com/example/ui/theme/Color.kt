@@ -2,7 +2,7 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// JY Story signature palette (Sky Blue + Sun Yellow + Ink Black)
+// Qraa signature palette (Sky Blue + Sun Yellow + Ink Black)
 val SkyBlue = Color(0xFF38BDF8)
 val SkyBlueDeep = Color(0xFF0284C7)
 val SkyBlueLight = Color(0xFFE3F5FF)

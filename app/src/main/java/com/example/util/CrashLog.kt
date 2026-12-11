@@ -65,7 +65,7 @@ object CrashLog {
             if (report != null) {
                 // Kept on disk after it is shown, under a name that will not be shown again, so
                 // closing the dialog cannot lose the evidence.
-                show(activity, "JY Story crashed last time", report) {
+                show(activity, "Qraa crashed last time", report) {
                     runCatching {
                         crashFile.renameTo(File(crashDir, "kept-${crashFile.name}"))
                     }
@@ -77,7 +77,7 @@ object CrashLog {
         val reason = lastExitReason(activity) ?: return
         val actions = File(crashDir, "actions.log").let { if (it.exists()) it.readText() else "(none)" }
         val report = buildString {
-            appendLine("JY Story ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+            appendLine("Qraa ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
             appendLine("device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.SDK_INT}")
             appendLine()
             appendLine("No crash report was saved, so the app did not throw an error.")
@@ -86,7 +86,7 @@ object CrashLog {
             appendLine("--- last actions ---")
             appendLine(actions)
         }
-        show(activity, "JY Story closed on its own last time", report) { rememberReported() }
+        show(activity, "Qraa closed on its own last time", report) { rememberReported() }
     }
 
     private fun show(activity: Activity, title: String, report: String, onDone: () -> Unit) {
@@ -106,7 +106,7 @@ object CrashLog {
             .setPositiveButton("Share") { _, _ ->
                 val send = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_SUBJECT, "JY Story log")
+                    putExtra(Intent.EXTRA_SUBJECT, "Qraa log")
                     putExtra(Intent.EXTRA_TEXT, report)
                 }
                 runCatching { activity.startActivity(Intent.createChooser(send, "Send the log")) }
@@ -160,7 +160,7 @@ object CrashLog {
     private fun writeCrash(crashDir: File, error: Throwable) {
         val actions = File(crashDir, "actions.log").let { if (it.exists()) it.readText() else "(none)" }
         val report = buildString {
-            appendLine("JY Story ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+            appendLine("Qraa ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
             appendLine("device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.SDK_INT}")
             appendLine("when: ${Date()}")
             appendLine()

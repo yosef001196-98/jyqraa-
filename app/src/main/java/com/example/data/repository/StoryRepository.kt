@@ -8,6 +8,7 @@ import com.example.data.local.DictionaryCacheEntity
 import com.example.data.local.LineTranslationEntity
 import com.example.data.local.ReaderPreferences
 import com.example.data.local.ReaderSettings
+import com.example.data.local.SavedLineEntity
 import com.example.data.local.SavedWordEntity
 import com.example.data.local.StoryDao
 import com.example.data.local.StoryEntity
@@ -45,6 +46,7 @@ class StoryRepository(
 ) {
     val storiesWithChapters: Flow<List<StoryWithChapters>> = storyDao.observeStoriesWithChapters()
     val savedWords: Flow<List<SavedWordEntity>> = wordDao.observeSavedWords()
+    val savedLines: Flow<List<SavedLineEntity>> = wordDao.observeSavedLines()
     val settings: Flow<ReaderSettings> = preferences.settingsFlow
 
     fun observeChapter(chapterId: String): Flow<ChapterEntity?> = chapterDao.observeChapter(chapterId)
@@ -310,6 +312,9 @@ class StoryRepository(
         lookup: WordLookupResult?,
         contextSentence: String?,
         storyTitle: String?,
+        storyId: String? = null,
+        chapterId: String? = null,
+        chapterName: String? = null,
     ) {
         val existing = wordDao.findSavedWord(word)
         wordDao.upsertWord(
@@ -324,8 +329,49 @@ class StoryRepository(
                 storyTitle = storyTitle ?: existing?.storyTitle,
                 masteryLevel = existing?.masteryLevel ?: 0,
                 savedAt = existing?.savedAt ?: System.currentTimeMillis(),
+                storyId = storyId ?: existing?.storyId,
+                chapterId = chapterId ?: existing?.chapterId,
+                chapterName = chapterName ?: existing?.chapterName,
+                reviewCount = existing?.reviewCount ?: 0,
+                lastReviewedAt = existing?.lastReviewedAt ?: 0L,
             ),
         )
+    }
+
+    /** A translated line joins the dictionary, so the phrase can be read again offline. */
+    suspend fun saveTranslatedLine(
+        sourceText: String,
+        arabicText: String,
+        storyTitle: String?,
+        storyId: String? = null,
+        chapterId: String? = null,
+        chapterName: String? = null,
+    ) {
+        val text = sourceText.trim()
+        if (text.isEmpty() || arabicText.isBlank()) return
+        val existing = wordDao.getLineTranslation(text)
+        wordDao.upsertLine(
+            SavedLineEntity(
+                sourceText = text,
+                arabicText = arabicText,
+                storyTitle = storyTitle,
+                storyId = storyId,
+                chapterId = chapterId,
+                chapterName = chapterName,
+                savedAt = existing?.cachedAt ?: System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    suspend fun removeSavedLine(sourceText: String) {
+        wordDao.deleteLine(sourceText)
+    }
+
+    /** One answered review card: remembered words climb a level, forgotten ones start again. */
+    suspend fun markWordReviewed(word: String, remembered: Boolean) {
+        val existing = wordDao.findSavedWord(word) ?: return
+        val nextLevel = if (remembered) (existing.masteryLevel + 1).coerceAtMost(2) else 0
+        wordDao.markReviewed(existing.word, nextLevel, System.currentTimeMillis())
     }
 
     suspend fun removeSavedWord(word: String) {

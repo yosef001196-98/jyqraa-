@@ -29,6 +29,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.local.SavedLineEntity
 import com.example.data.local.SavedWordEntity
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.InkBlack
@@ -56,6 +60,12 @@ import com.example.ui.theme.SunYellow
 
 private enum class WordFilter { ALL, LEARNING, MASTERED }
 
+private enum class DictionaryTab { WORDS, LINES }
+
+/**
+ * His dictionary. Words he looked up while reading, and the lines he translated, both kept on the
+ * phone. Nothing here needs a connection.
+ */
 @Composable
 fun WordsScreen(
     words: List<SavedWordEntity>,
@@ -64,9 +74,12 @@ fun WordsScreen(
     onDeleteWord: (String) -> Unit,
     onExportWords: () -> Unit,
     modifier: Modifier = Modifier,
+    lines: List<SavedLineEntity> = emptyList(),
+    onDeleteLine: (String) -> Unit = {},
 ) {
     var search by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(WordFilter.ALL) }
+    var tab by remember { mutableStateOf(DictionaryTab.WORDS) }
 
     val filtered = remember(words, search, filter) {
         words.filter { w ->
@@ -80,6 +93,17 @@ fun WordsScreen(
                 WordFilter.MASTERED -> w.masteryLevel >= 2
             }
             matchesSearch && matchesFilter
+        }
+    }
+
+    val filteredLines = remember(lines, search) {
+        if (search.isBlank()) {
+            lines
+        } else {
+            lines.filter { line ->
+                line.sourceText.contains(search, ignoreCase = true) ||
+                    line.arabicText.contains(search, ignoreCase = true)
+            }
         }
     }
 
@@ -140,11 +164,33 @@ fun WordsScreen(
                 }
             }
 
-            if (words.isNotEmpty()) {
+            // Single words on one side, whole translated lines on the other. Same dictionary.
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                SegmentedButton(
+                    selected = tab == DictionaryTab.WORDS,
+                    onClick = { tab = DictionaryTab.WORDS },
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                    modifier = Modifier.testTag("dictionary_words_tab"),
+                ) {
+                    Text("Words (${words.size})")
+                }
+                SegmentedButton(
+                    selected = tab == DictionaryTab.LINES,
+                    onClick = { tab = DictionaryTab.LINES },
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                    modifier = Modifier.testTag("dictionary_lines_tab"),
+                ) {
+                    Text("Lines (${lines.size})")
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            if (words.isNotEmpty() || lines.isNotEmpty()) {
                 OutlinedTextField(
                     value = search,
                     onValueChange = { search = it },
-                    placeholder = { Text("Search saved words or meanings…") },
+                    placeholder = { Text("Search saved words, lines or meanings…") },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
@@ -152,75 +198,164 @@ fun WordsScreen(
                         .fillMaxWidth()
                         .testTag("words_search_input"),
                 )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FilterChip(
-                        selected = filter == WordFilter.ALL,
-                        onClick = { filter = WordFilter.ALL },
-                        label = { Text("All (${words.size})") },
-                    )
-                    FilterChip(
-                        selected = filter == WordFilter.LEARNING,
-                        onClick = { filter = WordFilter.LEARNING },
-                        label = { Text("Learning (${words.count { it.masteryLevel < 2 }})") },
-                    )
-                    FilterChip(
-                        selected = filter == WordFilter.MASTERED,
-                        onClick = { filter = WordFilter.MASTERED },
-                        label = { Text("Mastered (${words.count { it.masteryLevel >= 2 }})") },
-                    )
-                }
             }
 
-            if (filtered.isEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.BookmarkBorder,
-                        contentDescription = null,
-                        tint = SkyBlue,
-                        modifier = Modifier.size(64.dp),
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = if (words.isEmpty()) "No saved words yet" else "No matching words",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "Tap any word while reading a story to hear its pronunciation, see Arabic & English meanings, and save it here.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(filtered, key = { it.word }) { item ->
-                        SavedWordCard(
-                            wordEntity = item,
-                            onPronounce = { onPronounce(item.word) },
-                            onToggleMastered = { onToggleMastered(item) },
-                            onDelete = { onDeleteWord(item.word) },
+            if (tab == DictionaryTab.WORDS) {
+                if (words.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(
+                            selected = filter == WordFilter.ALL,
+                            onClick = { filter = WordFilter.ALL },
+                            label = { Text("All (${words.size})") },
+                        )
+                        FilterChip(
+                            selected = filter == WordFilter.LEARNING,
+                            onClick = { filter = WordFilter.LEARNING },
+                            label = { Text("Learning (${words.count { it.masteryLevel < 2 }})") },
+                        )
+                        FilterChip(
+                            selected = filter == WordFilter.MASTERED,
+                            onClick = { filter = WordFilter.MASTERED },
+                            label = { Text("Mastered (${words.count { it.masteryLevel >= 2 }})") },
                         )
                     }
                 }
+
+                if (filtered.isEmpty()) {
+                    EmptyDictionary(
+                        modifier = Modifier.weight(1f),
+                        title = if (words.isEmpty()) "No saved words yet" else "No matching words",
+                        body = "Tap any word while reading a story. It is saved here by itself, with its Arabic meaning and the sentence it came from.",
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(filtered, key = { it.word }) { item ->
+                            SavedWordCard(
+                                wordEntity = item,
+                                onPronounce = { onPronounce(item.word) },
+                                onToggleMastered = { onToggleMastered(item) },
+                                onDelete = { onDeleteWord(item.word) },
+                            )
+                        }
+                    }
+                }
+            } else {
+                if (filteredLines.isEmpty()) {
+                    EmptyDictionary(
+                        modifier = Modifier.weight(1f),
+                        title = if (lines.isEmpty()) "No saved lines yet" else "No matching lines",
+                        body = "Long press a line while reading. Its Arabic is kept here, so it reads again with no connection.",
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(filteredLines, key = { it.sourceText }) { line ->
+                            SavedLineCard(
+                                line = line,
+                                onDelete = { onDeleteLine(line.sourceText) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyDictionary(title: String, body: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.BookmarkBorder,
+            contentDescription = null,
+            tint = SkyBlue,
+            modifier = Modifier.size(64.dp),
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun SavedLineCard(
+    line: SavedLineEntity,
+    onDelete: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 2.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Text(
+                    text = line.sourceText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = "Delete this line",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                Text(
+                    text = line.arabicText,
+                    fontSize = 19.sp,
+                    lineHeight = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (!line.chapterName.isNullOrBlank() || !line.storyTitle.isNullOrBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = listOfNotNull(line.storyTitle, line.chapterName).joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

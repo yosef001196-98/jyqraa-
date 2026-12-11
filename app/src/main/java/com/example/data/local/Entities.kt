@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -63,6 +64,31 @@ data class SavedWordEntity(
     val contextSentence: String? = null,
     val storyTitle: String? = null,
     val masteryLevel: Int = 0, // 0 = Learning, 1 = Familiar, 2 = Mastered
+    val savedAt: Long = System.currentTimeMillis(),
+    // Where he met the word. The chapter is what the end-of-chapter quiz asks about.
+    val storyId: String? = null,
+    val chapterId: String? = null,
+    val chapterName: String? = null,
+    // Daily review bookkeeping: how many times it came up, and when he last answered it.
+    @ColumnInfo(defaultValue = "0") val reviewCount: Int = 0,
+    @ColumnInfo(defaultValue = "0") val lastReviewedAt: Long = 0L,
+)
+
+/**
+ * A line he translated while reading, kept as a phrase to review next to the single words.
+ * Keyed by the English text, so translating the same line twice adds nothing.
+ */
+@Entity(
+    tableName = "saved_lines",
+    indices = [Index("savedAt")],
+)
+data class SavedLineEntity(
+    @PrimaryKey val sourceText: String,
+    val arabicText: String,
+    val storyTitle: String? = null,
+    val storyId: String? = null,
+    val chapterId: String? = null,
+    val chapterName: String? = null,
     val savedAt: Long = System.currentTimeMillis(),
 )
 

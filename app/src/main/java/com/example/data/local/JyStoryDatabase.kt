@@ -14,8 +14,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SavedWordEntity::class,
         DictionaryCacheEntity::class,
         LineTranslationEntity::class,
+        SavedLineEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class JyStoryDatabase : RoomDatabase() {
@@ -42,16 +43,40 @@ abstract class JyStoryDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Learning mode: saved words remember the chapter they came from and when they were last
+         * reviewed, and translated lines get their own list. Nothing is dropped or rebuilt; the
+         * words he already saved keep working and simply start due for review.
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `saved_words` ADD COLUMN `storyId` TEXT")
+                db.execSQL("ALTER TABLE `saved_words` ADD COLUMN `chapterId` TEXT")
+                db.execSQL("ALTER TABLE `saved_words` ADD COLUMN `chapterName` TEXT")
+                db.execSQL("ALTER TABLE `saved_words` ADD COLUMN `reviewCount` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `saved_words` ADD COLUMN `lastReviewedAt` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `saved_lines` " +
+                        "(`sourceText` TEXT NOT NULL, `arabicText` TEXT NOT NULL, `storyTitle` TEXT, " +
+                        "`storyId` TEXT, `chapterId` TEXT, `chapterName` TEXT, `savedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`sourceText`))",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_saved_lines_savedAt` " +
+                        "ON `saved_lines` (`savedAt`)",
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: JyStoryDatabase? = null
-
         fun getInstance(context: Context): JyStoryDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     JyStoryDatabase::class.java,
                     "jy_story.db",
-                ).addMigrations(MIGRATION_1_2)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build().also { INSTANCE = it }
             }
         }

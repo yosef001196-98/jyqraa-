@@ -106,7 +106,14 @@ fun LineTranslationBody(
                         }
                         if (state.fromCache) {
                             Text(
-                                text = "Saved on the phone, so it reads offline.",
+                                text = "Saved on the phone and in your dictionary, so it reads offline.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 10.dp),
+                            )
+                        } else {
+                            Text(
+                                text = "Kept in your dictionary, so it reads offline next time.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(top = 10.dp),

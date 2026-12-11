@@ -1,4 +1,4 @@
-# JY Story (Android)
+# Qraa (Android)
 
 An interactive offline-first English learning & audio-book reader for Android, built with **Kotlin**, **Jetpack Compose**, **Material 3**, **Media3 ExoPlayer**, and **Room**.
 
@@ -21,7 +21,7 @@ An interactive offline-first English learning & audio-book reader for Android, b
 ## Download APK on Mobile via GitHub
 
 1. Push this repository to GitHub (`main` branch).
-2. GitHub Actions automatically builds and publishes **`JY-Story.apk`** to the **Releases** section (`JY Story (Latest)`).
+2. GitHub Actions automatically builds and publishes **`JY-Story.apk`** to the **Releases** section (`Qraa (Latest)`).
 3. Open **Releases** on your mobile browser and tap **`JY-Story.apk`** to download and install.
 
 ## Local Build

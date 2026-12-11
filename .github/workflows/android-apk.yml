@@ -1,4 +1,4 @@
-name: Build JY Story Android APK
+name: Build Qraa Android APK
 
 on:
   push:
@@ -71,7 +71,7 @@ jobs:
           # failed a release on a transient error. Retry a few times before giving up, so a busy
           # repository cannot stop him getting a build.
           for attempt in 1 2 3; do
-            if ./gradlew :app:testDebugUnitTest --tests "com.example.SentenceParserAndSubtitleTest" --tests "com.example.ExampleUnitTest" --no-daemon --no-configuration-cache --stacktrace; then
+            if ./gradlew :app:testDebugUnitTest --tests "com.example.SentenceParserAndSubtitleTest" --tests "com.example.ExampleUnitTest" --tests "com.example.DailyReviewTest" --no-daemon --no-configuration-cache --stacktrace; then
               exit 0
             fi
             echo "unit tests attempt $attempt failed, retrying"
@@ -83,7 +83,7 @@ jobs:
       - name: Upload APK for mobile download
         uses: actions/upload-artifact@v6
         with:
-          name: JY-Story-Android-APK
+          name: Qraa-Android-APK
           path: JY-Story.apk
           retention-days: 90
 
@@ -94,6 +94,6 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'latest' }}
-          name: ${{ startsWith(github.ref, 'refs/tags/v') && format('JY Story {0}', github.ref_name) || 'JY Story (Latest)' }}
+          name: ${{ startsWith(github.ref, 'refs/tags/v') && format('Qraa {0}', github.ref_name) || 'Qraa (Latest)' }}
           make_latest: true
           files: JY-Story.apk
