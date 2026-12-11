@@ -15,6 +15,8 @@ import com.example.data.local.StoryEntity
 import com.example.data.local.StoryWithChapters
 import com.example.data.remote.WordLookupResult
 import com.example.data.repository.StoryRepository
+import com.example.domain.AudioAligner
+import com.example.domain.AudioSamples
 import com.example.domain.BackupSerializer
 import com.example.domain.ImportedTextResult
 import com.example.domain.ParsedSentence
@@ -41,6 +43,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class AppTab {
     LIBRARY,
@@ -76,6 +79,8 @@ data class ReaderUiState(
     val selectedWord: WordSelectionState? = null,
     val sleepTimerRemainingSec: Int? = null,
     val isShadowingPausing: Boolean = false,
+    /** 0..100 while the app is working out where the sentences are in the audio, else null. */
+    val aligningProgress: Int? = null,
 )
 
 data class ShareExportPayload(
@@ -83,6 +88,16 @@ data class ShareExportPayload(
     val mimeType: String,
     val content: String,
 )
+
+/**
+ * One switch for the automatic alignment. Set to false and rebuild to go back to the
+ * duration-based timeline in a single build if it ever makes things worse on his phone.
+ */
+object AutoAlign {
+    const val ENABLED = true
+}
+
+private const val AUTO_ALIGN_TIMEOUT_MS = 120_000L
 
 class JyStoryViewModel(
     private val app: Application,
@@ -115,6 +130,7 @@ class JyStoryViewModel(
     val shareEvents: SharedFlow<ShareExportPayload> = _shareEvents.asSharedFlow()
 
     private var sleepTimerJob: Job? = null
+    private var autoAlignJob: Job? = null
     private var shadowingJob: Job? = null
     private var lastSavedProgressAt = 0L
     private var timingsDurationMs = 0L
@@ -270,6 +286,111 @@ class JyStoryViewModel(
         }
     }
 
+    /**
+     * Works out where each sentence starts in the recording, on its own, the first time a chapter
+     * with audio is opened. The reader keeps reading meanwhile: the highlight follows the estimated
+     * timeline until this lands, then it switches to the real one.
+     */
+    private fun startAutoAlign(chapter: ChapterEntity, sentences: List<ParsedSentence>) {
+        autoAlignJob?.cancel()
+        if (!AutoAlign.ENABLED) return
+        val audioPath = chapter.audioPath
+        if (audioPath.isNullOrBlank() || sentences.size < 2) return
+        // Never overwrite timings he aligned by hand.
+        if (!chapter.syncedTimesJson.isNullOrBlank()) return
+
+        autoAlignJob = viewModelScope.launch {
+            CrashLog.crumb("auto-align start ${chapter.id} sentences=${sentences.size}")
+            // It must never block reading, never show an error, and never leave the highlight worse
+            // than it is: any failure or a timeline that does not cover the recording leaves the
+            // duration-based timeline exactly as it was.
+            val finished = runCatching {
+                withTimeoutOrNull(AUTO_ALIGN_TIMEOUT_MS) { buildTimeline(chapter, sentences, audioPath) }
+            }.onFailure { CrashLog.crumb("auto-align failed ${chapter.id}: ${it.message}") }.getOrNull()
+
+            val current = _readerState.value
+            if (finished == null || current.chapter?.id != chapter.id) {
+                if (current.chapter?.id == chapter.id) {
+                    _readerState.value = current.copy(aligningProgress = null)
+                }
+                return@launch
+            }
+            _readerState.value = current.copy(
+                chapter = current.chapter?.copy(
+                    syncedTimesJson = BackupSerializer.encodeTimesMap(finished.timings),
+                    durationMs = finished.durationMs,
+                ),
+                timingsMs = finished.list,
+                currentSentenceIndex = finished.index,
+                aligningProgress = null,
+            )
+            _toastEvents.tryEmit("The text now follows the audio exactly")
+        }
+    }
+
+    private data class Timeline(
+        val timings: Map<Int, Long>,
+        val list: List<Long>,
+        val index: Int,
+        val durationMs: Long,
+    )
+
+    /** Returns null when the recording cannot be aligned well enough to be worth using. */
+    private suspend fun buildTimeline(
+        chapter: ChapterEntity,
+        sentences: List<ParsedSentence>,
+        audioPath: String,
+    ): Timeline? {
+        _readerState.value = _readerState.value.copy(aligningProgress = 0)
+        val decoded = withContext(Dispatchers.IO) {
+            AudioSamples.decodeToMono(audioPath) { pct ->
+                viewModelScope.launch {
+                    val current = _readerState.value
+                    if (current.chapter?.id == chapter.id) {
+                        _readerState.value = current.copy(aligningProgress = pct)
+                    }
+                }
+            }
+        } ?: return null
+        val durationMs = decoded.samples.size.toLong() * 1000L / decoded.sampleRate
+        if (durationMs <= 0L) return null
+        val segments = withContext(Dispatchers.Default) {
+            AudioAligner.detectSpeechSegments(decoded.samples, decoded.sampleRate)
+        }
+        if (segments.size < 2) return null
+
+        val starts = withContext(Dispatchers.Default) {
+            AudioAligner.alignSentences(
+                sentenceWeights = sentences.map { it.text.length.toDouble() },
+                segments = segments,
+                fallbackDurationMs = durationMs,
+            )
+        }
+        // Sanity: the timeline has to be one value per sentence, ordered, inside the recording,
+        // and its speech has to reach the end of the file. Otherwise the estimate stays in charge.
+        if (starts.size != sentences.size) return null
+        if (starts.first() < 0L || starts.last() > durationMs) return null
+        for (i in 1 until starts.size) if (starts[i] <= starts[i - 1]) return null
+        val speechEnd = segments.last().endMs
+        if (speechEnd < durationMs * 0.75) {
+            CrashLog.crumb("auto-align rejected ${chapter.id}: speech ends at ${speechEnd}ms of ${durationMs}ms")
+            return null
+        }
+
+        val map = starts.mapIndexed { index, ms -> index to ms }.toMap()
+        repository.saveChapterSyncedTimes(chapter.id, map)
+        val list = withContext(Dispatchers.Default) {
+            SentenceParser.computeSentenceTimingsMs(sentences, durationMs, map)
+        }
+        timingsDurationMs = durationMs
+        val index = SentenceParser.findSentenceIndexAt(list, playerState.value.currentPositionMs)
+        CrashLog.crumb(
+            "auto-align done ${chapter.id}: ${segments.size} speech segments, " +
+                "${durationMs}ms audio, first sentence at ${starts.first()}ms",
+        )
+        return Timeline(map, list, if (index >= 0) index else 0, durationMs)
+    }
+
     /** Splits a chapter and computes its sentence timings. Never throws. */
     private fun parseChapter(chapter: ChapterEntity): Triple<List<ParsedSentence>, List<Long>, Int> {
         return try {
@@ -338,6 +459,8 @@ class JyStoryViewModel(
                 repository.toggleStoryExpanded(story.id, true)
             }.onFailure { CrashLog.crumb("open bookkeeping failed: ${it.message}") }
         }
+
+        startAutoAlign(chapter, sentences)
 
         audioController.loadAudio(
             audioPath = chapter.audioPath,
@@ -844,6 +967,7 @@ class JyStoryViewModel(
     override fun onCleared() {
         sleepTimerJob?.cancel()
         shadowingJob?.cancel()
+        autoAlignJob?.cancel()
         super.onCleared()
     }
 

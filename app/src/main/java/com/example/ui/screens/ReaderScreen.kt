@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilterChip
@@ -482,6 +483,31 @@ fun ReaderScreen(
                         )
                     }
                 }
+            }
+        }
+
+        // Working out where the sentences are in the audio. Reading carries on while it runs.
+        val aligningProgress = readerState.aligningProgress
+        if (aligningProgress != null && readerState.syncMode == null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .testTag("aligning_indicator"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CircularProgressIndicator(
+                    progress = { aligningProgress / 100f },
+                    modifier = Modifier.size(14.dp),
+                    strokeWidth = 2.dp,
+                    color = SkyBlue,
+                )
+                Text(
+                    text = "Matching the text to the audio… $aligningProgress%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 

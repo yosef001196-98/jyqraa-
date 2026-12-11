@@ -195,6 +195,14 @@ class ScreenshotTest {
     }
 
     @Test
+    fun readerAligning() {
+        // The alignment indicator must be visible but not push the text around.
+        shoot("reader_aligning") {
+            reader(state().copy(aligningProgress = 40), player())
+        }
+    }
+
+    @Test
     fun readerSyncMode() {
         shoot("reader_sync_mode") {
             reader(
