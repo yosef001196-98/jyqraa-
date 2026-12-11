@@ -13,6 +13,7 @@ import androidx.compose.ui.test.longClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.data.local.StoryEntity
+import com.example.ui.theme.ReaderThemeMode
 import com.example.domain.AudioAligner
 import com.example.domain.AudioSamples
 import java.io.File
@@ -268,6 +269,37 @@ class RealAndroidTest {
     }
 
     // ---- 6. the rest of the screens, on the running app ----
+
+    // ---- 7. the two themes he picked, on a real screen ----
+
+    @Test
+    fun g_bothThemes() {
+        seedChapter()
+        openTheChapter()
+
+        // Dark, chosen in settings rather than by the phone: this is the manual toggle.
+        setTheme(ReaderThemeMode.DARK)
+        shoot("10_reader_dark")
+
+        rule.onAllNodesWithTag("reader_back_button")[0].performClick()
+        waitForText("Library")
+        shoot("11_library_dark")
+
+        // Back to light, which is what a phone in light mode shows.
+        setTheme(ReaderThemeMode.LIGHT)
+        shoot("12_library_light")
+
+        // Leave the app the way it was found, so the next run starts on the phone's own setting.
+        setTheme(ReaderThemeMode.SYSTEM)
+    }
+
+    private fun setTheme(mode: ReaderThemeMode) {
+        runBlocking { app.container.preferences.setThemeMode(mode) }
+        // The setting arrives through a flow, so give the theme a moment to be rebuilt before the
+        // screenshot is taken.
+        rule.waitForIdle()
+        Thread.sleep(700)
+    }
 
     @Test
     fun f_screensOfTheRunningApp() {

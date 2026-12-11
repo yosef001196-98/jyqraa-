@@ -53,10 +53,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.player.PlayerPlaybackState
-import com.example.ui.theme.InkBlack
 import com.example.ui.theme.LocalJyColors
-import com.example.ui.theme.SkyBlue
-import com.example.ui.theme.SunYellow
 import java.util.Locale
 
 private val SPEED_OPTIONS = listOf(0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1.0f, 1.1f, 1.25f, 1.5f, 1.75f, 2.0f)
@@ -113,7 +110,7 @@ fun AudioPlayerBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(3.dp)
-                    .background(SkyBlue),
+                    .background(MaterialTheme.colorScheme.secondary),
             )
 
             Column(
@@ -150,8 +147,8 @@ fun AudioPlayerBar(
                         },
                         enabled = playerState.hasMedia && duration > 0L,
                         colors = SliderDefaults.colors(
-                            thumbColor = SunYellow,
-                            activeTrackColor = SkyBlue,
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.secondary,
                             inactiveTrackColor = jyColors.borderSubtle,
                         ),
                         modifier = Modifier
@@ -208,8 +205,8 @@ fun AudioPlayerBar(
                         Surface(
                             onClick = onFollowAudio,
                             shape = RoundedCornerShape(10.dp),
-                            color = SkyBlue,
-                            contentColor = InkBlack,
+                            color = MaterialTheme.colorScheme.secondary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier
                                 .height(32.dp)
                                 .testTag("follow_audio_button"),
@@ -248,13 +245,13 @@ fun AudioPlayerBar(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(if (loopSentence) SunYellow else MaterialTheme.colorScheme.surface.copy(alpha = 0f))
+                            .background(if (loopSentence) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface.copy(alpha = 0f))
                             .testTag("loop_sentence_button"),
                     ) {
                         Icon(
                             imageVector = if (loopSentence) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                             contentDescription = "Repeat current sentence",
-                            tint = if (loopSentence) InkBlack else MaterialTheme.colorScheme.onSurface,
+                            tint = if (loopSentence) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                         )
                     }
 
@@ -297,14 +294,14 @@ fun AudioPlayerBar(
                                         scaleY = s
                                     }
                                     .clip(CircleShape)
-                                    .background(SunYellow.copy(alpha = 0.35f)),
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
                             )
                         }
                         Surface(
                             onClick = onTogglePlayPause,
                             shape = CircleShape,
-                            color = SunYellow,
-                            contentColor = InkBlack,
+                            color = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
                             shadowElevation = 4.dp,
                             modifier = Modifier
                                 .size(56.dp)

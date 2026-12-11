@@ -78,13 +78,10 @@ import com.example.ui.WordSelectionState
 import com.example.ui.components.LineTranslationSheet
 import com.example.ui.components.AudioPlayerBar
 import com.example.ui.components.WordLookupSheet
-import com.example.ui.theme.InkBlack
 import com.example.ui.theme.LocalJyColors
 import com.example.ui.theme.LoraFontFamily
 import com.example.ui.theme.PlusJakartaSansFontFamily
 import com.example.ui.theme.ReaderThemeMode
-import com.example.ui.theme.SkyBlue
-import com.example.ui.theme.SunYellow
 
 @Composable
 fun ReaderScreen(
@@ -179,7 +176,7 @@ fun ReaderScreen(
                 Icon(
                     imageVector = Icons.Rounded.LibraryBooks,
                     contentDescription = null,
-                    tint = SkyBlue,
+                    tint = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.size(64.dp),
                 )
                 Text(
@@ -195,7 +192,7 @@ fun ReaderScreen(
                 )
                 Button(
                     onClick = onBackToLibrary,
-                    colors = ButtonDefaults.buttonColors(containerColor = SunYellow, contentColor = InkBlack),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .height(48.dp)
@@ -252,8 +249,8 @@ fun ReaderScreen(
                         if (readerState.syncMode != null) onFinishSync(true) else onStartSync()
                     },
                     shape = RoundedCornerShape(12.dp),
-                    color = if (readerState.syncMode != null) SunYellow else MaterialTheme.colorScheme.surface,
-                    contentColor = if (readerState.syncMode != null) InkBlack else MaterialTheme.colorScheme.onSurface,
+                    color = if (readerState.syncMode != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                    contentColor = if (readerState.syncMode != null) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                     tonalElevation = 2.dp,
                     modifier = Modifier
                         .height(40.dp)
@@ -339,7 +336,8 @@ fun ReaderScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             listOf(
-                                ReaderThemeMode.LIGHT to "Sky",
+                                ReaderThemeMode.SYSTEM to "Auto",
+                                ReaderThemeMode.LIGHT to "Light",
                                 ReaderThemeMode.SEPIA to "Paper",
                                 ReaderThemeMode.DARK to "Dark",
                             ).forEach { (mode, label) ->
@@ -362,8 +360,8 @@ fun ReaderScreen(
             val sync = readerState.syncMode
             if (sync != null) {
                 Surface(
-                    color = SunYellow,
-                    contentColor = InkBlack,
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -488,7 +486,7 @@ fun ReaderScreen(
                     progress = { aligningProgress / 100f },
                     modifier = Modifier.size(14.dp),
                     strokeWidth = 2.dp,
-                    color = SkyBlue,
+                    color = MaterialTheme.colorScheme.secondary,
                 )
                 Text(
                     text = "Matching the text to the audio… $aligningProgress%",
@@ -525,7 +523,7 @@ fun ReaderScreen(
 
                     Button(
                         onClick = onMarkSyncSentence,
-                        colors = ButtonDefaults.buttonColors(containerColor = SunYellow, contentColor = InkBlack),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .weight(1f)
@@ -634,7 +632,7 @@ private fun SentenceItemRow(
             .padding(top = topMargin),
         shape = RoundedCornerShape(14.dp),
         color = if (isCurrent) highlightColor else androidx.compose.ui.graphics.Color.Transparent,
-        border = if (isSyncTarget) BorderStroke(2.dp, SkyBlue) else null,
+        border = if (isSyncTarget) BorderStroke(2.dp, MaterialTheme.colorScheme.secondary) else null,
     ) {
         Box(
             modifier = Modifier

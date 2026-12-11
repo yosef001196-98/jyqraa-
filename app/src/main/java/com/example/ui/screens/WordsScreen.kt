@@ -54,9 +54,6 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.SavedLineEntity
 import com.example.data.local.SavedWordEntity
 import com.example.ui.theme.EmeraldSuccess
-import com.example.ui.theme.InkBlack
-import com.example.ui.theme.SkyBlue
-import com.example.ui.theme.SunYellow
 
 private enum class WordFilter { ALL, LEARNING, MASTERED }
 
@@ -134,13 +131,13 @@ fun WordsScreen(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .background(SunYellow)
+                        .background(MaterialTheme.colorScheme.primary)
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 ) {
                     Text(
                         text = "${words.size}",
                         style = MaterialTheme.typography.labelLarge,
-                        color = InkBlack,
+                        color = MaterialTheme.colorScheme.onPrimary,
                     )
                 }
                 Spacer(Modifier.weight(1f))
@@ -286,7 +283,7 @@ private fun EmptyDictionary(title: String, body: String, modifier: Modifier = Mo
         Icon(
             imageVector = Icons.Rounded.BookmarkBorder,
             contentDescription = null,
-            tint = SkyBlue,
+            tint = MaterialTheme.colorScheme.secondary,
             modifier = Modifier.size(64.dp),
         )
         Spacer(Modifier.height(12.dp))

@@ -7,6 +7,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -105,10 +107,26 @@ class ScreenshotTest {
 
     private fun dir() = File(System.getProperty("user.dir"), "build/screenshots").apply { mkdirs() }
 
-    private fun shoot(name: String, content: @Composable () -> Unit) {
+    private fun shoot(
+        name: String,
+        mode: ReaderThemeMode = ReaderThemeMode.LIGHT,
+        content: @Composable () -> Unit,
+    ) {
         try {
             rule.mainClock.autoAdvance = false
-            rule.setContent { JyStoryTheme(themeMode = ReaderThemeMode.LIGHT) { content() } }
+            // Wrapped the way the app wraps its screens: a Surface that carries the page colour and
+            // the ink colour, so a screen that inherits its text colour reads as it does on the phone.
+            rule.setContent {
+                JyStoryTheme(themeMode = mode) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.background,
+                        contentColor = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        content()
+                    }
+                }
+            }
             rule.mainClock.advanceTimeBy(1200)
             // captureToImage() waits for a window redraw that never arrives in a headless
             // Robolectric window, so draw the real decor view into a bitmap instead.
@@ -135,7 +153,7 @@ class ScreenshotTest {
         player: PlayerPlaybackState,
         fontSizeSp: Int = 22,
     ) {
-        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.White)) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             ReaderScreen(
                 readerState = state,
                 playerState = player,
@@ -336,7 +354,7 @@ class ScreenshotTest {
     @Test
     fun lineTranslationTranslated() {
         shoot("line_translation_translated") {
-            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.White)) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 LineTranslationBody(
                     state = LineTranslationState(
                         sentenceIndex = 3,
@@ -353,7 +371,7 @@ class ScreenshotTest {
     @Test
     fun lineTranslationOffline() {
         shoot("line_translation_offline") {
-            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.White)) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 LineTranslationBody(
                     state = LineTranslationState(
                         sentenceIndex = 3,
@@ -369,7 +387,7 @@ class ScreenshotTest {
     @Test
     fun lineTranslationLoading() {
         shoot("line_translation_loading") {
-            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.White)) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 LineTranslationBody(
                     state = LineTranslationState(
                         sentenceIndex = 3,
@@ -424,10 +442,27 @@ class ScreenshotTest {
     )
 
     /** setContent, click through a few test tags, then draw: proves the taps really switch screens. */
-    private fun shootAfterTaps(name: String, tags: List<String>, content: @Composable () -> Unit) {
+    private fun shootAfterTaps(
+        name: String,
+        tags: List<String>,
+        mode: ReaderThemeMode = ReaderThemeMode.LIGHT,
+        content: @Composable () -> Unit,
+    ) {
         try {
             rule.mainClock.autoAdvance = false
-            rule.setContent { JyStoryTheme(themeMode = ReaderThemeMode.LIGHT) { content() } }
+            // Wrapped the way the app wraps its screens: a Surface that carries the page colour and
+            // the ink colour, so a screen that inherits its text colour reads as it does on the phone.
+            rule.setContent {
+                JyStoryTheme(themeMode = mode) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.background,
+                        contentColor = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        content()
+                    }
+                }
+            }
             rule.mainClock.advanceTimeBy(1200)
             tags.forEach { tag ->
                 rule.onNodeWithTag(tag).performClick()
@@ -521,4 +556,70 @@ class ScreenshotTest {
         }
     }
 
+    // ---- the same screens in the dark theme he picked ----
+
+    @Test
+    fun darkReader() {
+        shoot("dark_reader", ReaderThemeMode.DARK) { reader(state(), player()) }
+    }
+
+    @Test
+    fun darkReaderArabic() {
+        val current = sentences[3].text
+        shoot("dark_reader_arabic", ReaderThemeMode.DARK) {
+            reader(
+                state().copy(
+                    sentenceTranslations = mapOf(
+                        current to "في الصبح ده وقفت عشان الباب كان مفتوح والنور شغال في أوضة فوق.",
+                    ),
+                ),
+                player(),
+            )
+        }
+    }
+
+    @Test
+    fun darkLibrary() {
+        shoot("dark_library", ReaderThemeMode.DARK) {
+            LibraryScreen(
+                stories = libraryStories(),
+                activeChapterId = "c1",
+                savedWordsCount = 2,
+                listeningMinutes = 143,
+                themeMode = ReaderThemeMode.DARK,
+                onToggleTheme = {},
+                onToggleStoryExpanded = { _, _ -> },
+                onOpenChapter = { _, _ -> },
+                onAddChapterClick = {},
+                onEditChapterClick = {},
+                onDeleteChapter = {},
+                onRenameStoryClick = {},
+                onDeleteStory = {},
+                onExportBackup = {},
+                onImportBackupUri = {},
+            )
+        }
+    }
+
+    @Test
+    fun darkLearnHome() {
+        shoot("dark_learn_home", ReaderThemeMode.DARK) { learn()() }
+    }
+
+    @Test
+    fun darkLineSheet() {
+        shoot("dark_line_sheet", ReaderThemeMode.DARK) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                LineTranslationBody(
+                    state = LineTranslationState(
+                        sentenceIndex = 3,
+                        sourceText = "She stood there long enough for the rain to soak through her coat and reach her shoulders.",
+                        isLoading = false,
+                        arabicText = "وقفت هناك بما يكفي لينفذ المطر من معطفها ويصل إلى كتفيها.",
+                        fromCache = true,
+                    ),
+                )
+            }
+        }
+    }
 }

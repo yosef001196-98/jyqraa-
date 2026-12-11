@@ -36,9 +36,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.WordSelectionState
-import com.example.ui.theme.InkBlack
-import com.example.ui.theme.SkyBlue
-import com.example.ui.theme.SunYellow
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,7 +98,7 @@ fun WordLookupSheet(
                             CircularProgressIndicator(
                                 modifier = Modifier.size(20.dp),
                                 strokeWidth = 2.5.dp,
-                                color = SkyBlue,
+                                color = MaterialTheme.colorScheme.secondary,
                             )
                             Text(
                                 text = "Looking up translation & definition…",
@@ -199,8 +196,8 @@ fun WordLookupSheet(
                     onClick = onToggleSave,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isSaved) MaterialTheme.colorScheme.secondaryContainer else SunYellow,
-                        contentColor = if (isSaved) MaterialTheme.colorScheme.onSecondaryContainer else InkBlack,
+                        containerColor = if (isSaved) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primary,
+                        contentColor = if (isSaved) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimary,
                     ),
                     modifier = Modifier
                         .weight(1f)

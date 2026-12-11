@@ -54,9 +54,6 @@ import com.example.data.local.SavedWordEntity
 import com.example.domain.DailyReview
 import com.example.ui.ReviewUiState
 import com.example.ui.theme.EmeraldSuccess
-import com.example.ui.theme.InkBlack
-import com.example.ui.theme.SkyBlue
-import com.example.ui.theme.SunYellow
 
 /**
  * Learning mode. One place he opens to do the short review of the day, see what his dictionary
@@ -152,10 +149,10 @@ private fun TodayReviewCard(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(SunYellow),
+                        .background(MaterialTheme.colorScheme.primary),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.School, contentDescription = null, tint = InkBlack)
+                    Icon(Icons.Rounded.School, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -186,7 +183,7 @@ private fun TodayReviewCard(
                 )
                 Button(
                     onClick = onStartReview,
-                    colors = ButtonDefaults.buttonColors(containerColor = SunYellow, contentColor = InkBlack),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -296,7 +293,7 @@ private fun HowItWorksRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = SkyBlue,
+            tint = MaterialTheme.colorScheme.secondary,
             modifier = Modifier
                 .padding(top = 2.dp)
                 .size(20.dp),
@@ -365,7 +362,7 @@ private fun DailyReviewSession(
 
         LinearProgressIndicator(
             progress = { (state.index + if (state.revealed) 0.5f else 0f) / total.toFloat() },
-            color = SunYellow,
+            color = MaterialTheme.colorScheme.primary,
             trackColor = MaterialTheme.colorScheme.outline,
             modifier = Modifier
                 .fillMaxWidth()
@@ -377,7 +374,7 @@ private fun DailyReviewSession(
             shape = RoundedCornerShape(26.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 4.dp,
-            border = BorderStroke(2.dp, if (state.revealed) SunYellow else SkyBlue),
+            border = BorderStroke(2.dp, if (state.revealed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary),
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 300.dp)
@@ -469,7 +466,7 @@ private fun DailyReviewSession(
                     Spacer(Modifier.height(6.dp))
                     Button(
                         onClick = onReveal,
-                        colors = ButtonDefaults.buttonColors(containerColor = SunYellow, contentColor = InkBlack),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -499,7 +496,7 @@ private fun DailyReviewSession(
                 }
                 Button(
                     onClick = { onAnswer(true) },
-                    colors = ButtonDefaults.buttonColors(containerColor = SunYellow, contentColor = InkBlack),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .weight(1f)
@@ -563,7 +560,7 @@ private fun ReviewSummary(
             )
             Button(
                 onClick = onClose,
-                colors = ButtonDefaults.buttonColors(containerColor = SunYellow, contentColor = InkBlack),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()

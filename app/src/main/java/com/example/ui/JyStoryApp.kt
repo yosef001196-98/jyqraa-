@@ -55,10 +55,8 @@ import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.PracticeScreen
 import com.example.ui.screens.ReaderScreen
 import com.example.ui.screens.WordsScreen
-import com.example.ui.theme.InkBlack
 import com.example.ui.theme.JyStoryTheme
 import com.example.ui.theme.ReaderThemeMode
-import com.example.ui.theme.SunYellow
 import java.io.File
 
 @Composable
@@ -344,8 +342,8 @@ private fun JyBottomNavBar(
                     )
                 },
                 colors = NavigationBarItemDefaults.colors(
-                    indicatorColor = SunYellow,
-                    selectedIconColor = InkBlack,
+                    indicatorColor = MaterialTheme.colorScheme.primary,
+                    selectedIconColor = MaterialTheme.colorScheme.onPrimary,
                     selectedTextColor = MaterialTheme.colorScheme.onSurface,
                 ),
                 modifier = Modifier.testTag("nav_${tab.name.lowercase()}"),
@@ -387,8 +385,8 @@ private fun JyNavRail(
                     )
                 },
                 colors = NavigationRailItemDefaults.colors(
-                    indicatorColor = SunYellow,
-                    selectedIconColor = InkBlack,
+                    indicatorColor = MaterialTheme.colorScheme.primary,
+                    selectedIconColor = MaterialTheme.colorScheme.onPrimary,
                 ),
                 modifier = Modifier.testTag("rail_${tab.name.lowercase()}"),
             )

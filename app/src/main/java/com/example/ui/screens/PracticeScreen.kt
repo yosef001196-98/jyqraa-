@@ -61,9 +61,6 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.SavedWordEntity
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.EmeraldSuccess
-import com.example.ui.theme.InkBlack
-import com.example.ui.theme.SkyBlue
-import com.example.ui.theme.SunYellow
 
 private enum class PracticeMode { FLASHCARDS, QUIZ }
 
@@ -133,7 +130,7 @@ fun PracticeScreen(
                         Icon(
                             imageVector = Icons.Rounded.School,
                             contentDescription = null,
-                            tint = SkyBlue,
+                            tint = MaterialTheme.colorScheme.secondary,
                             modifier = Modifier.size(56.dp),
                         )
                         Text(
@@ -150,7 +147,7 @@ fun PracticeScreen(
                         )
                         Button(
                             onClick = onGoToLibrary,
-                            colors = ButtonDefaults.buttonColors(containerColor = SunYellow, contentColor = InkBlack),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.height(48.dp),
                         ) {
@@ -214,7 +211,7 @@ private fun FlashcardPracticeView(
 
         LinearProgressIndicator(
             progress = { (safeIdx + 1).toFloat() / orderedDeck.size.toFloat() },
-            color = SunYellow,
+            color = MaterialTheme.colorScheme.primary,
             trackColor = MaterialTheme.colorScheme.outline,
             modifier = Modifier
                 .fillMaxWidth()
@@ -226,7 +223,7 @@ private fun FlashcardPracticeView(
             shape = RoundedCornerShape(26.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 4.dp,
-            border = BorderStroke(2.dp, if (isFlipped) SunYellow else SkyBlue),
+            border = BorderStroke(2.dp, if (isFlipped) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary),
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 260.dp)
@@ -365,7 +362,7 @@ private fun FlashcardPracticeView(
                     isFlipped = false
                     cardIndex = (safeIdx + 1) % orderedDeck.size
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = SunYellow, contentColor = InkBlack),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .weight(1f)
@@ -470,8 +467,8 @@ private fun QuizPracticeView(
                 Surface(
                     onClick = { onPronounce(targetWord.word) },
                     shape = RoundedCornerShape(14.dp),
-                    color = SunYellow,
-                    contentColor = InkBlack,
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(48.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -527,7 +524,7 @@ private fun QuizPracticeView(
                         selectedAnswer = null
                         questionRound++
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = SunYellow, contentColor = InkBlack),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()

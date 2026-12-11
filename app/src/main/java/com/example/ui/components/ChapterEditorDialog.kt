@@ -54,9 +54,6 @@ import androidx.compose.ui.unit.dp
 import com.example.data.local.ChapterEntity
 import com.example.domain.ImportedTextResult
 import com.example.domain.SubtitleAndPdfImporter
-import com.example.ui.theme.InkBlack
-import com.example.ui.theme.SkyBlue
-import com.example.ui.theme.SunYellow
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -318,8 +315,8 @@ fun ChapterEditorSheet(
                     },
                     enabled = storyText.isNotBlank() && !isImportingText,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = SunYellow,
-                        contentColor = InkBlack,
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
                     ),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
@@ -348,11 +345,11 @@ private fun ImportTileCard(
             .heightIn(min = 96.dp)
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(18.dp),
-        color = if (isSelected) SunYellow else MaterialTheme.colorScheme.background,
-        contentColor = if (isSelected) InkBlack else MaterialTheme.colorScheme.onSurface,
+        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.background,
+        contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(
             width = 2.dp,
-            color = if (isSelected) SunYellow else SkyBlue,
+            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
         ),
     ) {
         Column(
@@ -374,7 +371,7 @@ private fun ImportTileCard(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.labelSmall,
-                color = if (isSelected) InkBlack.copy(alpha = 0.72f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.72f) else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
@@ -408,7 +405,7 @@ fun RenameStoryDialog(
             Button(
                 onClick = { onConfirm(title) },
                 enabled = title.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = SunYellow, contentColor = InkBlack),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                 modifier = Modifier.testTag("confirm_rename_story_button"),
             ) {
                 Text("Save", fontWeight = FontWeight.Bold)

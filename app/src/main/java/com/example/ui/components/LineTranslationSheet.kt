@@ -24,7 +24,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.LineTranslationState
-import com.example.ui.theme.SkyBlue
 
 /**
  * The whole line, in Arabic. Long press opens this; a single tap still looks up one word.
@@ -83,7 +82,7 @@ fun LineTranslationBody(
                         CircularProgressIndicator(
                             modifier = Modifier.size(20.dp),
                             strokeWidth = 2.5.dp,
-                            color = SkyBlue,
+                            color = MaterialTheme.colorScheme.secondary,
                         )
                         Text(
                             text = "Translating the line…",

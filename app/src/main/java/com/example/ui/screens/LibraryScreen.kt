@@ -74,12 +74,9 @@ import com.example.data.local.ChapterEntity
 import com.example.data.local.StoryEntity
 import com.example.data.local.StoryWithChapters
 import com.example.ui.theme.DangerRed
-import com.example.ui.theme.InkBlack
 import com.example.ui.theme.LocalJyColors
 import com.example.ui.theme.ReaderThemeMode
-import com.example.ui.theme.SkyBlue
 import com.example.ui.theme.StoryCoverPairs
-import com.example.ui.theme.SunYellow
 
 @Composable
 fun LibraryScreen(
@@ -137,8 +134,8 @@ fun LibraryScreen(
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = onAddChapterClick,
-                containerColor = SunYellow,
-                contentColor = InkBlack,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
                 icon = { Icon(Icons.Rounded.Add, contentDescription = "Add chapter") },
                 text = { Text("Add chapter", fontWeight = FontWeight.ExtraBold) },
                 modifier = Modifier.testTag("add_chapter_fab"),
@@ -164,6 +161,9 @@ fun LibraryScreen(
                         .padding(top = 12.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    // Read outside drawBehind: a draw scope is not a composable, so the theme
+                    // cannot be asked for a colour inside it.
+                    val underlineColor = MaterialTheme.colorScheme.primary
                     Text(
                         text = "Library",
                         style = MaterialTheme.typography.displaySmall,
@@ -172,7 +172,7 @@ fun LibraryScreen(
                             .drawBehind {
                                 val underlineHeight = 8.dp.toPx()
                                 drawRect(
-                                    color = SunYellow,
+                                    color = underlineColor,
                                     topLeft = Offset(0f, size.height - underlineHeight + 2.dp.toPx()),
                                     size = Size(112.dp.toPx(), underlineHeight),
                                 )
@@ -474,8 +474,8 @@ private fun StoryCard(
                         Surface(
                             onClick = { onOpenChapter(ch) },
                             shape = RoundedCornerShape(14.dp),
-                            color = if (isActive) SunYellow else MaterialTheme.colorScheme.background,
-                            contentColor = if (isActive) InkBlack else MaterialTheme.colorScheme.onSurface,
+                            color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.background,
+                            contentColor = if (isActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("chapter_item_${ch.id}"),
@@ -486,13 +486,13 @@ private fun StoryCard(
                                         modifier = Modifier
                                             .size(28.dp)
                                             .clip(RoundedCornerShape(8.dp))
-                                            .background(if (isActive) InkBlack else MaterialTheme.colorScheme.outline),
+                                            .background(if (isActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.outline),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Text(
                                             text = "${idx + 1}",
                                             style = MaterialTheme.typography.labelLarge,
-                                            color = if (isActive) SunYellow else MaterialTheme.colorScheme.onSurface,
+                                            color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                         )
                                     }
 
@@ -563,7 +563,7 @@ private fun StoryCard(
                                     Spacer(Modifier.height(6.dp))
                                     LinearProgressIndicator(
                                         progress = { progress },
-                                        color = if (isActive) InkBlack else SkyBlue,
+                                        color = if (isActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.secondary,
                                         trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -625,7 +625,7 @@ private fun EmptyLibraryCard(
             Spacer(Modifier.height(18.dp))
             Button(
                 onClick = onAddChapterClick,
-                colors = ButtonDefaults.buttonColors(containerColor = SunYellow, contentColor = InkBlack),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .height(48.dp)
