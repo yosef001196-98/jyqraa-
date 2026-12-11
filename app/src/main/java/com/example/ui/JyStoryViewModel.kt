@@ -103,8 +103,15 @@ data class ReaderUiState(
     val isShadowingPausing: Boolean = false,
     /** 0..100 while the app is working out where the sentences are in the audio, else null. */
     val aligningProgress: Int? = null,
-    /** The Arabic of each sentence he has reached, keyed by the sentence's own text. */
-    val sentenceTranslations: Map<String, String> = emptyMap(),
+    /**
+     * The Arabic of each sentence he has reached, keyed by the sentence's index in the chapter.
+     *
+     * Keyed by index rather than by the sentence's text on purpose: the translation is asked for by
+     * text, but the row that draws it knows its index, and a key that depends on the text matching
+     * exactly (trimming, whitespace, the same sentence in two chapters) is a lookup that can fail
+     * silently, which is exactly what it did.
+     */
+    val sentenceTranslations: Map<Int, String> = emptyMap(),
 )
 
 data class ShareExportPayload(
@@ -142,11 +149,24 @@ private const val AUTO_ALIGN_TIMEOUT_MS = 120_000L
  * The Arabic already on screen survives a second open of the same chapter, and a different chapter
  * starts with none: the same sentence text in another story is a different translation to show.
  */
+/**
+ * The answered sentences, by the index the reader draws them at. The request is made by text and
+ * the answer comes back keyed by text; this is where that becomes something the row can find.
+ */
+internal fun indexesOf(answered: Map<String, String>, sentences: List<String>): Map<Int, String> {
+    if (answered.isEmpty()) return emptyMap()
+    val out = mutableMapOf<Int, String>()
+    sentences.forEachIndexed { index, text ->
+        answered[text.trim()]?.let { out[index] = it }
+    }
+    return out
+}
+
 internal fun carriedTranslations(
     previousChapterId: String?,
     openingChapterId: String,
-    previous: Map<String, String>,
-): Map<String, String> = if (previousChapterId == openingChapterId) previous else emptyMap()
+    previous: Map<Int, String>,
+): Map<Int, String> = if (previousChapterId == openingChapterId) previous else emptyMap()
 
 private const val TRANSLATION_RETRY_BASE_MS = 5_000L
 private const val TRANSLATION_RETRY_MAX_MS = 60_000L
@@ -293,10 +313,14 @@ class JyStoryViewModel(
                 }
 
                 if (timings !== state.timingsMs || updatedSentenceIdx != state.currentSentenceIndex) {
-                    _readerState.value = state.copy(
-                        timingsMs = timings,
-                        currentSentenceIndex = updatedSentenceIdx,
-                    )
+                    // update, not value = copy: this runs on every player tick, and a translation
+                    // that landed in between would otherwise be written away by a stale snapshot.
+                    _readerState.update { current ->
+                        current.copy(
+                            timingsMs = timings,
+                            currentSentenceIndex = updatedSentenceIdx,
+                        )
+                    }
                 }
 
                 if (player.hasMedia && durationMs > 0L) {
@@ -380,7 +404,7 @@ class JyStoryViewModel(
         if (state.syncMode != null || playerState.value.isPlaying) return
         if (index !in state.sentences.indices || index == state.currentSentenceIndex) return
         CrashLog.crumb("reader followed scroll to idx=$index")
-        _readerState.value = state.copy(currentSentenceIndex = index)
+        _readerState.update { it.copy(currentSentenceIndex = index) }
     }
 
     /**
@@ -406,7 +430,8 @@ class JyStoryViewModel(
                 val pending = SentenceTranslationPlan.pending(
                     currentIndex = index,
                     sentences = sentences,
-                    known = translatedSentences + _readerState.value.sentenceTranslations.keys,
+                    known = translatedSentences + _readerState.value.sentenceTranslations.keys
+                        .mapNotNull { sentences.getOrNull(it) },
                     lookAhead = TRANSLATION_BATCH_SIZE - 1,
                 )
                 if (pending.isEmpty()) {
@@ -424,8 +449,9 @@ class JyStoryViewModel(
                 }
                 failures = 0
                 translatedSentences += got.keys
+                val byIndex = indexesOf(got, sentences)
                 _readerState.update { state ->
-                    state.copy(sentenceTranslations = state.sentenceTranslations + got)
+                    state.copy(sentenceTranslations = state.sentenceTranslations + byIndex)
                 }
                 index += TRANSLATION_BATCH_SIZE
                 // Stay polite to a proxy the music app shares.
@@ -447,7 +473,7 @@ class JyStoryViewModel(
         val windowEnd = currentIndex + SentenceTranslationPlan.LOOK_AHEAD
         val currentText = sentences.getOrNull(currentIndex)?.trim().orEmpty()
         val currentKnown = currentText.isNotEmpty() &&
-            (currentText in translatedSentences || currentText in state.sentenceTranslations)
+            (currentText in translatedSentences || state.sentenceTranslations.containsKey(currentIndex))
         // Jumping ahead and then back leaves a hole behind the watermark; fill the sentence he is
         // actually on rather than trusting the furthest index asked for.
         if (windowEnd <= translationWatermark && currentKnown) return
@@ -456,7 +482,8 @@ class JyStoryViewModel(
         val pending = SentenceTranslationPlan.pending(
             currentIndex = from,
             sentences = sentences,
-            known = translatedSentences + state.sentenceTranslations.keys,
+            known = translatedSentences + state.sentenceTranslations.keys
+                .mapNotNull { sentences.getOrNull(it) },
             lookAhead = TRANSLATION_BATCH_SIZE - 1,
         )
         if (pending.isEmpty()) {
@@ -484,8 +511,9 @@ class JyStoryViewModel(
             translationWatermark = minOf(from + TRANSLATION_BATCH_SIZE - 1, sentences.lastIndex)
             // update, not value = copy: a player tick can land between the read and the write and
             // would otherwise put back a state without these translations in it.
+            val byIndex = indexesOf(got, sentences)
             _readerState.update { state ->
-                state.copy(sentenceTranslations = state.sentenceTranslations + got)
+                state.copy(sentenceTranslations = state.sentenceTranslations + byIndex)
             }
         }
     }
@@ -892,11 +920,13 @@ class JyStoryViewModel(
             if (!playerState.value.isPlaying) {
                 audioController.play()
             }
-            _readerState.value = state.copy(
-                currentSentenceIndex = index,
-                autoFollowAudio = true,
-                isShadowingPausing = false,
-            )
+            _readerState.update { current ->
+                current.copy(
+                    currentSentenceIndex = index,
+                    autoFollowAudio = true,
+                    isShadowingPausing = false,
+                )
+            }
         } else {
             _readerState.value = state.copy(currentSentenceIndex = index)
         }

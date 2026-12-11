@@ -12,7 +12,7 @@ import org.junit.Test
  */
 class CarriedTranslationsTest {
 
-    private val arabic = mapOf("The house stood at the end of a road." to "البيت واقف في آخر شارع.")
+    private val arabic = mapOf(0 to "البيت واقف في آخر شارع.")
 
     @Test
     fun theSameChapterKeepsTheArabicItAlreadyHad() {

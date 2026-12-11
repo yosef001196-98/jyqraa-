@@ -475,7 +475,7 @@ fun ReaderScreen(
                             isCurrent = isCurrent,
                             isSyncTarget = isSyncTarget,
                             selectedWord = selectedInThisSentence,
-                            translation = if (isCurrent) readerState.sentenceTranslations[sentence.text] else null,
+                            translation = if (isCurrent) readerState.sentenceTranslations[idx] else null,
                             highlightColor = jyColors.sentenceHighlight,
                             accentBarColor = jyColors.accentBar,
                             selectedWordBg = jyColors.wordSelectedBg,

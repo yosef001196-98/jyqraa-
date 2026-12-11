@@ -229,7 +229,7 @@ class ScreenshotTest {
             reader(
                 state().copy(
                     sentenceTranslations = mapOf(
-                        current to "في الصبح ده وقفت عشان الباب كان مفتوح والنور شغال في أوضة فوق.",
+                        3 to "في الصبح ده وقفت عشان الباب كان مفتوح والنور شغال في أوضة فوق.",
                     ),
                 ),
                 player(),
@@ -571,7 +571,7 @@ class ScreenshotTest {
             reader(
                 state().copy(
                     sentenceTranslations = mapOf(
-                        current to "في الصبح ده وقفت عشان الباب كان مفتوح والنور شغال في أوضة فوق.",
+                        3 to "في الصبح ده وقفت عشان الباب كان مفتوح والنور شغال في أوضة فوق.",
                     ),
                 ),
                 player(),
