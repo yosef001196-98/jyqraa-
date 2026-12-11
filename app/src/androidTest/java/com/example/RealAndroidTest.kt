@@ -157,9 +157,9 @@ class RealAndroidTest {
         }
     }
 
-    private fun openTheChapter() {
-        waitForText("Chapter One")
-        rule.onAllNodesWithText("Chapter One", substring = true)[0].performClick()
+    private fun openTheChapter(chapterTitle: String = "Chapter One") {
+        waitForText(chapterTitle)
+        rule.onAllNodesWithText(chapterTitle, substring = true)[0].performClick()
         waitForText(sentenceOne)
     }
 
@@ -424,7 +424,8 @@ class RealAndroidTest {
         // A chapter named after its story, with audio, which is what he had: the top bar printed the
         // same name twice and carried the two-arrow sync button.
         seedChapter(withAudio = true, storyTitle = "The Open Gate", chapterName = "The Open Gate")
-        openTheChapter()
+        // This chapter is named after its story, which is the case that printed the name twice.
+        openTheChapter("The Open Gate")
 
         val titles = rule.onAllNodesWithText("The Open Gate", useUnmergedTree = true)
             .fetchSemanticsNodes().size
