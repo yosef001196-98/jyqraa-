@@ -116,6 +116,14 @@ class RealAndroidTest {
     private fun shortLe(v: Int) = ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN).putShort(v.toShort()).array()
 
     private fun shoot(name: String) {
+        // takeScreenshot hands back the last frame the system composited, which can still be the
+        // screen the test just left: Compose had already shown the new screen's text when the old
+        // frame was the newest one available. Waiting for idle, then a beat, then taking two frames
+        // and keeping the later one keeps the library out of the reader's screenshot.
+        rule.waitForIdle()
+        Thread.sleep(900)
+        instrumentation.uiAutomation.takeScreenshot()
+        Thread.sleep(400)
         val bitmap: Bitmap = instrumentation.uiAutomation.takeScreenshot()
         // Internal storage on purpose: Android 11+ hides the external app folder from adb, while
         // run-as can read this one on a debuggable build.

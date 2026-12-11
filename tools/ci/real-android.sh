@@ -95,9 +95,12 @@ log "taking the screenshots of the running app"
 TEST_APK=$(ls app/build/outputs/apk/androidTest/debug/*.apk 2>/dev/null | head -1)
 adb install -r app/build/outputs/apk/debug/app-debug.apk || true
 if [ -n "$TEST_APK" ]; then adb install -r "$TEST_APK" || true; fi
+# The whole class, not one test: every screen worth showing is captured somewhere in it, and the
+# verdict on whether they pass has already come from the two gradle runs above.
 adb shell am instrument -w \
-  -e class "com.example.RealAndroidTest#f_screensOfTheRunningApp" \
-  "$PKG.test/androidx.test.runner.AndroidJUnitRunner" || true
+  -e class "com.example.RealAndroidTest" \
+  "$PKG.test/androidx.test.runner.AndroidJUnitRunner" > instrument-screens.txt 2>&1 || true
+tail -5 instrument-screens.txt || true
 
 mkdir -p screenshots
 adb shell run-as "$PKG" ls -l files/screens || true
