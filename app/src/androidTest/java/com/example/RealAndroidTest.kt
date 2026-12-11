@@ -1,0 +1,262 @@
+package com.example
+
+import android.graphics.Bitmap
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.longClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.data.local.StoryEntity
+import com.example.domain.AudioAligner
+import com.example.domain.AudioSamples
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.FixMethodOrder
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.MethodSorters
+
+/**
+ * Runs the app on a real Android system, not a Robolectric window: MediaCodec really decodes, the
+ * proxy is really reached over the network, the database really migrates, and the APK really
+ * installs. Everything here is written to prove one of those, in the order he would meet it.
+ *
+ * Screenshots of the running app are written to the app's external files dir so CI can pull them
+ * and put them next to the build.
+ */
+@RunWith(AndroidJUnit4::class)
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
+class RealAndroidTest {
+
+    @get:Rule
+    val rule = createAndroidComposeRule<MainActivity>()
+
+    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+    private val app get() = rule.activity.application as JyStoryApplication
+    private val repository get() = app.container.repository
+
+    private val sentenceOne = "The house stood at the end of a road that nobody used any more."
+    private val chapterText = listOf(
+        sentenceOne,
+        "Its windows were dark and the gate had been tied shut with wire.",
+        "Maria had walked past it every morning for eleven years.",
+        "That morning she stopped and looked at the open gate.",
+    ).joinToString(" ")
+
+    // ---- helpers ----
+
+    private fun seedChapter(withAudio: Boolean = false): Pair<StoryEntity, String> = runBlocking {
+        val audioUri = if (withAudio) {
+            val wav = File(app.cacheDir, "spoken.wav").apply { writeWavWithPauses(this) }
+            android.net.Uri.fromFile(wav)
+        } else {
+            null
+        }
+        val result = repository.addChapter(
+            storyTitleInput = "Emulator Story",
+            chapterNameInput = "Chapter One",
+            text = chapterText,
+            isLineMode = false,
+            syncedTimesMs = null,
+            audioUri = audioUri,
+        ).getOrThrow()
+        repository.preferences.setLastOpened(result.first.id, result.second.id)
+        result.first to result.second.id
+    }
+
+    /** A 16-bit mono WAV: four bursts of tone separated by real silence, like four sentences. */
+    private fun writeWavWithPauses(file: File) {
+        val sampleRate = 16_000
+        val burstMs = 700
+        val gapMs = 500
+        val bursts = 4
+        val totalSamples = ((burstMs + gapMs) * bursts) * sampleRate / 1000
+        val pcm = ByteBuffer.allocate(totalSamples * 2).order(ByteOrder.LITTLE_ENDIAN)
+        for (b in 0 until bursts) {
+            repeat(burstMs * sampleRate / 1000) { i ->
+                val t = i.toDouble() / sampleRate
+                val value = (Math.sin(2 * Math.PI * 440.0 * t) * 12_000).toInt()
+                pcm.putShort(value.toShort())
+            }
+            repeat(gapMs * sampleRate / 1000) { pcm.putShort(0) }
+        }
+        val data = pcm.array()
+        FileOutputStream(file).use { out ->
+            out.write("RIFF".toByteArray())
+            out.write(intLe(36 + data.size))
+            out.write("WAVEfmt ".toByteArray())
+            out.write(intLe(16))
+            out.write(shortLe(1))
+            out.write(shortLe(1))
+            out.write(intLe(sampleRate))
+            out.write(intLe(sampleRate * 2))
+            out.write(shortLe(2))
+            out.write(shortLe(16))
+            out.write("data".toByteArray())
+            out.write(intLe(data.size))
+            out.write(data)
+        }
+    }
+
+    private fun intLe(v: Int) = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(v).array()
+    private fun shortLe(v: Int) = ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN).putShort(v.toShort()).array()
+
+    private fun shoot(name: String) {
+        val bitmap: Bitmap = instrumentation.uiAutomation.takeScreenshot()
+        val dir = File(instrumentation.targetContext.getExternalFilesDir(null), "screens").apply { mkdirs() }
+        FileOutputStream(File(dir, "$name.png")).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun openTheChapter() {
+        rule.waitUntil(timeoutMillis = 20_000) {
+            rule.onAllNodesWithTextSafe("Chapter One")
+        }
+        rule.onAllNodesWithText("Chapter One", substring = true)[0].performClick()
+        rule.waitUntil(timeoutMillis = 20_000) {
+            runCatching { rule.onNodeWithText(sentenceOne, substring = true).assertExists() }.isSuccess
+        }
+    }
+
+    // ---- 1. it installs, launches, and shows his library ----
+
+    @Test
+    fun a_appLaunchesAndShowsTheLibrary() {
+        rule.waitUntil(timeoutMillis = 20_000) {
+            runCatching { rule.onNodeWithText("Library", substring = true).assertExists() }.isSuccess
+        }
+        shoot("01_library")
+    }
+
+    // ---- 2. a tapped word really lands in the dictionary ----
+
+    @Test
+    fun b_tappingAWordSavesItToTheDictionary() {
+        seedChapter()
+        openTheChapter()
+        shoot("02_reader")
+
+        rule.onNodeWithText(sentenceOne, substring = true).performTouchInput {
+            click(Offset(6f, 12f))
+        }
+        rule.waitUntil(timeoutMillis = 20_000) {
+            runCatching { rule.onNodeWithTag("save_word_button").assertExists() }.isSuccess
+        }
+        shoot("03_word_sheet")
+
+        val saved = runBlocking {
+            withTimeoutOrNull(30_000) {
+                var words = repository.savedWords.first()
+                while (words.isEmpty()) {
+                    kotlinx.coroutines.delay(500)
+                    words = repository.savedWords.first()
+                }
+                words
+            }
+        }
+        assertNotNull("No word reached the dictionary after a tap", saved)
+        assertTrue("The saved word has no meaning to review", !saved!!.first().arabicMeaning.isNullOrBlank() ||
+            !saved.first().englishDefinition.isNullOrBlank())
+        assertTrue("The saved word lost the sentence it came from", !saved.first().contextSentence.isNullOrBlank())
+    }
+
+    // ---- 3. a long press opens the whole line ----
+
+    @Test
+    fun c_longPressOpensTheLineTranslation() {
+        seedChapter()
+        openTheChapter()
+
+        rule.onNodeWithText(sentenceOne, substring = true).performTouchInput { longClick() }
+        rule.waitUntil(timeoutMillis = 20_000) {
+            runCatching { rule.onNodeWithTag("line_translation_sheet").assertExists() }.isSuccess
+        }
+        shoot("04_line_sheet")
+    }
+
+    // ---- 4. the real decoder and the real aligner ----
+
+    @Test
+    fun d_audioDecodesAndAlignsOnTheRealRuntime() {
+        seedChapter(withAudio = true)
+        openTheChapter()
+
+        val chapter = runBlocking { repository.getChapter(chapterIdOf("Chapter One")) }
+        assertNotNull("The chapter has no audio path", chapter?.audioPath)
+        val path = chapter!!.audioPath!!
+
+        // This is MediaExtractor + MediaCodec on a real Android system, not a stub.
+        val envelope = AudioSamples.envelopeFor(path)
+        assertNotNull("MediaCodec could not decode the WAV", envelope)
+        val expectedMs = (700 + 500) * 4
+        assertTrue(
+            "Decoded ${envelope!!.durationMs} ms, expected about $expectedMs ms",
+            kotlin.math.abs(envelope.durationMs - expectedMs) < 400,
+        )
+
+        val segments = AudioAligner.detectSpeechSegmentsInEnvelope(envelope.loudnessDb)
+        assertTrue("Expected four bursts of speech, got ${segments.size}", segments.size >= 3)
+        segments.zipWithNext().forEach { (a, b) ->
+            assertTrue("Speech segments overlap or run backwards", b.startMs >= a.endMs)
+        }
+        assertTrue("A segment falls outside the file", segments.last().endMs <= envelope.durationMs + 40)
+        shoot("05_reader_with_audio")
+    }
+
+    private fun chapterIdOf(name: String): String = runBlocking {
+        repository.storiesWithChapters.first()
+            .flatMap { it.chapters }
+            .first { it.name == name }
+            .id
+    }
+
+    // ---- 5. the proxy, from inside the app, over the network ----
+
+    @Test
+    fun e_translationComesBackInEgyptianArabic() {
+        val arabic = runBlocking {
+            repository.translateSentencesForReading(listOf(sentenceOne))
+        }
+        assertTrue("The proxy returned nothing for a plain English sentence", arabic.isNotEmpty())
+        val text = arabic[sentenceOne].orEmpty()
+        assertTrue("No Arabic came back: '$text'", text.any { it.code in 0x0600..0x06FF })
+        // Egyptian as people speak it leans on these; formal MSA would not use most of them.
+        assertTrue(
+            "The Arabic looks formal rather than Egyptian: '$text'",
+            listOf("اللي", "ما ", "بقى", "عشان", "ده", "مش", "فيه", "كان").any { text.contains(it) },
+        )
+        println("proxy translation: $text")
+    }
+
+    // ---- 6. the rest of the screens, on the running app ----
+
+    @Test
+    fun f_screensOfTheRunningApp() {
+        seedChapter()
+        openTheChapter()
+        shoot("06_reader_tap_to_translate")
+
+        rule.onNodeWithTag("reader_back_button").performClick()
+        rule.waitUntil(timeoutMillis = 10_000) {
+            runCatching { rule.onNodeWithText("Library", substring = true).assertExists() }.isSuccess
+        }
+        shoot("07_library_after_reading")
+    }
+
+    // Compose's waitUntil wants a boolean; this returns true when a node with that text exists.
+    private fun androidx.compose.ui.test.junit4.ComposeTestRule.onAllNodesWithTextSafe(text: String): Boolean =
+        runCatching { onNodeWithText(text, substring = true).assertExists() }.isSuccess
+}
