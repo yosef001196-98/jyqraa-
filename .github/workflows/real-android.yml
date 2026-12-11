@@ -78,69 +78,8 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
-            set +e
-            adb logcat -c
-
-            # ---- the previous version, and data worth losing ----
-            # Built from the commit that shipped as 1.7 (versionCode 9), not kept as a binary
-            # fixture: nothing 30 MB sits in the repository, and the old build is always the one
-            # that really shipped.
-            git worktree add /tmp/old-qraa f2004c8
-            cp debug.keystore /tmp/old-qraa/debug.keystore
-            ( cd /tmp/old-qraa && ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache )
-            adb install -r /tmp/old-qraa/app/build/outputs/apk/debug/app-debug.apk
-            adb shell am start -W -n com.aistudio.jystory.mkrvxn/.MainActivity
-            # The database appears the first time the old app touches it, which on a cold
-            # emulator can take a few seconds longer than the launch itself.
-            for attempt in 1 2 3 4 5 6; do
-              sleep 6
-              adb exec-out run-as com.aistudio.jystory.mkrvxn cat databases/jy_story.db > /tmp/v2.db 2>/dev/null || true
-              if head -c 15 /tmp/v2.db | grep -q "SQLite format"; then
-                echo "old database captured on attempt $attempt"
-                break
-              fi
-              echo "attempt $attempt: no usable database yet"
-              adb shell run-as com.aistudio.jystory.mkrvxn ls -l databases/ || true
-            done
-            adb shell am force-stop com.aistudio.jystory.mkrvxn
-            adb exec-out run-as com.aistudio.jystory.mkrvxn cat databases/jy_story.db-wal > /tmp/v2.db-wal || true
-            adb exec-out run-as com.aistudio.jystory.mkrvxn cat databases/jy_story.db-shm > /tmp/v2.db-shm || true
-            if ! head -c 15 /tmp/v2.db | grep -q "SQLite format"; then
-              echo "the old app never produced a database; first bytes follow"
-              head -c 200 /tmp/v2.db | od -c | head -5
-              adb shell run-as com.aistudio.jystory.mkrvxn ls -l databases/ || true
-              adb logcat -d > logcat-old-app.txt || true
-              exit 1
-            fi
-            python3 tools/seed_v2_for_migration.py /tmp/v2.db
-            SEED_EXIT=$?
-            adb push /tmp/v2.db /data/local/tmp/seed.db
-            adb shell run-as com.aistudio.jystory.mkrvxn cp /data/local/tmp/seed.db databases/jy_story.db
-            adb shell run-as com.aistudio.jystory.mkrvxn rm -f databases/jy_story.db-wal databases/jy_story.db-shm
-
-            # ---- the build under test, installed over the old one ----
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.example.MigratedDataTest --no-daemon --no-configuration-cache
-            MIGRATION_EXIT=$?
-            adb logcat -d > logcat-migration.txt || true
-
-            # Everything else, with the migration test left out so the other tests emptying the
-            # app cannot make it look like a lost upgrade.
-            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notClass=com.example.MigratedDataTest --no-daemon --no-configuration-cache
-            TEST_EXIT=$?
-
-            mkdir -p screenshots
-            # Android 11+ hides /sdcard/Android/data from adb, so the app's own internal folder
-            # is read through run-as, which works because the debug build is debuggable.
-            adb shell run-as com.aistudio.jystory.mkrvxn ls files/screens || true
-            for name in $(adb shell run-as com.aistudio.jystory.mkrvxn ls files/screens 2>/dev/null | tr -d '\r'); do
-              adb exec-out run-as com.aistudio.jystory.mkrvxn cat "files/screens/$name" > "screenshots/$name" || true
-            done
-            ls -l screenshots || true
-            adb logcat -d > logcat.txt || true
-            echo "seed exit: $SEED_EXIT, migration tests: $MIGRATION_EXIT, rest: $TEST_EXIT"
-            if [ "$MIGRATION_EXIT" != "0" ]; then exit "$MIGRATION_EXIT"; fi
-            exit "$TEST_EXIT"
+            chmod +x tools/ci/real-android.sh
+            tools/ci/real-android.sh
 
       - name: Upload screenshots of the running app
         if: always()
