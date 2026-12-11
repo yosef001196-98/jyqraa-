@@ -395,10 +395,15 @@ class RealAndroidTest {
         // to move with it. This drives the same entry point the page uses when it scrolls, because a
         // swipe in this harness does not always reach the list.
         viewModel.followReadingSentence(5)
-        val expected = viewModel.readerState.value.sentenceTranslations[5]
+        // Wait for the sentence he moved to to have its Arabic, and for that Arabic to be on screen:
+        // the background translation may still be in flight when the page moves.
+        var expected: String? = null
         val followed = runCatching {
             rule.waitUntil(60_000) {
-                expected != null && arabicOnScreen().contains(expected)
+                val state = viewModel.readerState.value
+                val arabic = state.sentenceTranslations[5]
+                expected = arabic
+                state.currentSentenceIndex == 5 && arabic != null && arabicOnScreen().contains(arabic)
             }
         }
         assertTrue(
