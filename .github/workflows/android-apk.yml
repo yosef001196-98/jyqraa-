@@ -1,11 +1,11 @@
 name: Build Qraa Android APK
 
+# A release build is a 30 MB download for him on a metered connection, so it only happens when
+# someone asks for one: a version tag, or a manual run. Every push still runs the tests
+# (UI screenshots, Real Android); it just does not republish the APK.
 on:
   push:
-    branches: [ main, master ]
     tags: [ 'v*' ]
-  pull_request:
-    branches: [ main, master ]
   workflow_dispatch:
 
 permissions:

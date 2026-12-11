@@ -21,6 +21,10 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          # The migration test builds the previous version from history, so it needs more than
+          # the last commit.
+          fetch-depth: 0
 
       - name: Set up JDK 21
         uses: actions/setup-java@v5
@@ -76,9 +80,38 @@ jobs:
           script: |
             set +e
             adb logcat -c
+
+            # ---- the previous version, and data worth losing ----
+            # Built from the commit that shipped as 1.7 (versionCode 9), not kept as a binary
+            # fixture: nothing 30 MB sits in the repository, and the old build is always the one
+            # that really shipped.
+            git worktree add /tmp/old-qraa f2004c8
+            cp debug.keystore /tmp/old-qraa/debug.keystore
+            ( cd /tmp/old-qraa && ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache )
+            adb install -r /tmp/old-qraa/app/build/outputs/apk/debug/app-debug.apk
+            adb shell am start -W -n com.aistudio.jystory.mkrvxn/.MainActivity
+            sleep 12
+            adb shell am force-stop com.aistudio.jystory.mkrvxn
+            adb exec-out run-as com.aistudio.jystory.mkrvxn cat databases/jy_story.db > /tmp/v2.db
+            adb exec-out run-as com.aistudio.jystory.mkrvxn cat databases/jy_story.db-wal > /tmp/v2.db-wal || true
+            adb exec-out run-as com.aistudio.jystory.mkrvxn cat databases/jy_story.db-shm > /tmp/v2.db-shm || true
+            python3 tools/seed_v2_for_migration.py /tmp/v2.db
+            SEED_EXIT=$?
+            adb push /tmp/v2.db /data/local/tmp/seed.db
+            adb shell run-as com.aistudio.jystory.mkrvxn cp /data/local/tmp/seed.db databases/jy_story.db
+            adb shell run-as com.aistudio.jystory.mkrvxn rm -f databases/jy_story.db-wal databases/jy_story.db-shm
+
+            # ---- the build under test, installed over the old one ----
             adb install -r app/build/outputs/apk/debug/app-debug.apk
-            ./gradlew :app:connectedDebugAndroidTest --no-daemon --no-configuration-cache
+            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.example.MigratedDataTest --no-daemon --no-configuration-cache
+            MIGRATION_EXIT=$?
+            adb logcat -d > logcat-migration.txt || true
+
+            # Everything else, with the migration test left out so the other tests emptying the
+            # app cannot make it look like a lost upgrade.
+            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notClass=com.example.MigratedDataTest --no-daemon --no-configuration-cache
             TEST_EXIT=$?
+
             mkdir -p screenshots
             # Android 11+ hides /sdcard/Android/data from adb, so the app's own internal folder
             # is read through run-as, which works because the debug build is debuggable.
@@ -88,9 +121,9 @@ jobs:
             done
             ls -l screenshots || true
             adb logcat -d > logcat.txt || true
-            adb shell pm list packages | grep jystory || true
-            echo "test exit: $TEST_EXIT"
-            exit $TEST_EXIT
+            echo "seed exit: $SEED_EXIT, migration tests: $MIGRATION_EXIT, rest: $TEST_EXIT"
+            if [ "$MIGRATION_EXIT" != "0" ]; then exit "$MIGRATION_EXIT"; fi
+            exit "$TEST_EXIT"
 
       - name: Upload screenshots of the running app
         if: always()
@@ -110,5 +143,6 @@ jobs:
             app/build/reports/androidTests/connected/
             app/build/outputs/androidTest-results/
             logcat.txt
+            logcat-migration.txt
           if-no-files-found: warn
           retention-days: 90
