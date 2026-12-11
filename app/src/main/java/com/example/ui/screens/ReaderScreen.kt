@@ -475,6 +475,7 @@ fun ReaderScreen(
                             isCurrent = isCurrent,
                             isSyncTarget = isSyncTarget,
                             selectedWord = selectedInThisSentence,
+                            translation = if (isCurrent) readerState.sentenceTranslations[sentence.text] else null,
                             highlightColor = jyColors.sentenceHighlight,
                             accentBarColor = jyColors.accentBar,
                             selectedWordBg = jyColors.wordSelectedBg,
@@ -611,6 +612,7 @@ private fun SentenceItemRow(
     isCurrent: Boolean,
     isSyncTarget: Boolean,
     selectedWord: WordSelectionState?,
+    translation: String?,
     highlightColor: androidx.compose.ui.graphics.Color,
     accentBarColor: androidx.compose.ui.graphics.Color,
     selectedWordBg: androidx.compose.ui.graphics.Color,
@@ -691,14 +693,33 @@ private fun SentenceItemRow(
                 )
             }
 
-            Text(
-                text = annotated,
-                style = textStyle,
-                onTextLayout = { layoutResult = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
-            )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = annotated,
+                    style = textStyle,
+                    onTextLayout = { layoutResult = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+                )
+                // The Arabic of the sentence he is on, there before he asks for it. It sits
+                // under the line, quieter than the story, and only on the current sentence so
+                // the page never fills up with translations he has already passed.
+                if (!translation.isNullOrBlank()) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                        Text(
+                            text = translation,
+                            fontSize = (textStyle.fontSize.value * 0.8f).sp,
+                            lineHeight = (textStyle.fontSize.value * 1.4f).sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 14.dp, bottom = 10.dp)
+                                .testTag("sentence_translation"),
+                        )
+                    }
+                }
+            }
         }
     }
 }

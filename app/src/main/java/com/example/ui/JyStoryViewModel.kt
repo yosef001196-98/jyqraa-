@@ -23,6 +23,7 @@ import com.example.domain.DailyReview
 import com.example.domain.ImportedTextResult
 import com.example.domain.ParsedSentence
 import com.example.domain.SentenceParser
+import com.example.domain.SentenceTranslationPlan
 import com.example.util.CrashLog
 import com.example.domain.SubtitleAndPdfImporter
 import com.example.player.AudioController
@@ -41,6 +42,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -99,6 +102,8 @@ data class ReaderUiState(
     val isShadowingPausing: Boolean = false,
     /** 0..100 while the app is working out where the sentences are in the audio, else null. */
     val aligningProgress: Int? = null,
+    /** The Arabic of each sentence he has reached, keyed by the sentence's own text. */
+    val sentenceTranslations: Map<String, String> = emptyMap(),
 )
 
 data class ShareExportPayload(
@@ -130,6 +135,12 @@ object AutoAlign {
 }
 
 private const val AUTO_ALIGN_TIMEOUT_MS = 120_000L
+
+/** How long to stay quiet after a translation attempt came back empty. */
+private const val TRANSLATION_QUIET_MS = 5 * 60 * 1000L
+
+/** Sentences per request: the one he is on plus five ahead, about a minute of reading. */
+private const val TRANSLATION_BATCH_SIZE = 6
 
 class JyStoryViewModel(
     private val app: Application,
@@ -174,11 +185,20 @@ class JyStoryViewModel(
     private var timingsDurationMs = 0L
     private var lastTrackedMinuteAt = System.currentTimeMillis()
     private var lastShadowedSentenceIdx = -1
+    private var sentenceTranslationJob: Job? = null
+    /** Sentences already translated, so the same line is never paid for twice. */
+    private val translatedSentences = mutableSetOf<String>()
+    /** No more translation attempts before this moment: a dead connection must not become a loop. */
+    private var translationQuietUntilMs = 0L
+    /** Furthest sentence index already asked for in this chapter, so a batch is not re-asked. */
+    private var translationWatermark = -1
+    private var translationChapterId: String? = null
 
     init {
         observePreferencesAndRestoreLast()
         observeAudioPlayback()
         observeChapterCompletion()
+        observeSentenceTranslations()
     }
 
     private fun observePreferencesAndRestoreLast() {
@@ -311,6 +331,74 @@ class JyStoryViewModel(
                     openChapterInternal(story, next.copy(lastPositionMs = 0L), switchTab = false, autoPlay = true)
                 }
             }
+        }
+    }
+
+    /**
+     * Translates the sentence he is on, and the two after it, without being asked. Runs off the
+     * index, so it follows the audio and a tap on the page the same way.
+     */
+    private fun observeSentenceTranslations() {
+        viewModelScope.launch {
+            _readerState
+                .map { state -> state.chapter?.id to state.currentSentenceIndex }
+                .distinctUntilChanged()
+                .collect { (chapterId, index) ->
+                    if (chapterId == null || index < 0) return@collect
+                    if (chapterId != translationChapterId) {
+                        translationChapterId = chapterId
+                        translationWatermark = -1
+                        translationQuietUntilMs = 0L
+                    }
+                    requestSentenceTranslations(index)
+                }
+        }
+    }
+
+    private fun requestSentenceTranslations(currentIndex: Int) {
+        if (System.currentTimeMillis() < translationQuietUntilMs) return
+        if (sentenceTranslationJob?.isActive == true) return
+
+        val state = _readerState.value
+        val sentences = state.sentences.map { it.text }
+        if (sentences.isEmpty()) return
+
+        // Nothing to do while the sentences he is about to reach are already covered. This is what
+        // keeps a chapter at one small request per batch instead of one per sentence.
+        val windowEnd = currentIndex + SentenceTranslationPlan.LOOK_AHEAD
+        val currentText = sentences.getOrNull(currentIndex)?.trim().orEmpty()
+        val currentKnown = currentText.isNotEmpty() &&
+            (currentText in translatedSentences || currentText in state.sentenceTranslations)
+        // Jumping ahead and then back leaves a hole behind the watermark; fill the sentence he is
+        // actually on rather than trusting the furthest index asked for.
+        if (windowEnd <= translationWatermark && currentKnown) return
+
+        val from = if (currentKnown) maxOf(currentIndex, translationWatermark + 1) else currentIndex
+        val pending = SentenceTranslationPlan.pending(
+            currentIndex = from,
+            sentences = sentences,
+            known = translatedSentences + state.sentenceTranslations.keys,
+            lookAhead = TRANSLATION_BATCH_SIZE - 1,
+        )
+        if (pending.isEmpty()) {
+            translationWatermark = minOf(windowEnd, sentences.lastIndex)
+            return
+        }
+
+        sentenceTranslationJob = viewModelScope.launch {
+            val got = runCatching { repository.translateSentencesForReading(pending) }.getOrDefault(emptyMap())
+            if (got.isEmpty()) {
+                // Nothing came back and nothing was cached. Stay quiet for a while instead of
+                // asking again on every sentence he turns to, and leave the gap retryable.
+                translationQuietUntilMs = System.currentTimeMillis() + TRANSLATION_QUIET_MS
+                return@launch
+            }
+            translatedSentences += got.keys
+            translationWatermark = minOf(from + TRANSLATION_BATCH_SIZE - 1, sentences.lastIndex)
+            val current = _readerState.value
+            _readerState.value = current.copy(
+                sentenceTranslations = current.sentenceTranslations + got,
+            )
         }
     }
 

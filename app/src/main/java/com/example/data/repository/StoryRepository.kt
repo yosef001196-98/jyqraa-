@@ -15,8 +15,10 @@ import com.example.data.local.StoryEntity
 import com.example.data.local.StoryWithChapters
 import com.example.data.local.WordDao
 import com.example.data.remote.DictionaryApiService
+import com.example.data.remote.EgyptianTranslationProxy
 import com.example.data.remote.LineTranslationResult
 import com.example.data.remote.MyMemoryTranslateService
+import com.example.data.remote.ProxyTranslation
 import com.example.data.remote.WordLookupResult
 import com.example.domain.BackupSerializer
 import com.example.domain.LineChunker
@@ -42,6 +44,7 @@ class StoryRepository(
     private val wordDao: WordDao,
     private val dictionaryApi: DictionaryApiService,
     private val translateApi: MyMemoryTranslateService,
+    private val sentenceProxy: EgyptianTranslationProxy = EgyptianTranslationProxy(),
     val preferences: ReaderPreferences,
 ) {
     val storiesWithChapters: Flow<List<StoryWithChapters>> = storyDao.observeStoriesWithChapters()
@@ -289,6 +292,43 @@ class StoryRepository(
             wordDao.pruneLineTranslations(LINE_CACHE_LIMIT)
         }
         LineTranslationResult(text, arabic)
+    }
+
+    /**
+     * The Arabic for the sentences he is reading, without being asked.
+     *
+     * Cached per sentence text first, so a sentence he has met before costs nothing and reads
+     * offline. Whatever is left goes out as one small request. A failure returns what was cached
+     * and says nothing: the reader must never show him an error because a translation was slow.
+     */
+    suspend fun translateSentencesForReading(texts: List<String>): Map<String, String> = withContext(Dispatchers.IO) {
+        val wanted = texts.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (wanted.isEmpty()) return@withContext emptyMap()
+
+        val out = mutableMapOf<String, String>()
+        val missing = mutableListOf<String>()
+        for (text in wanted) {
+            val cached = runCatching { wordDao.getLineTranslation(text)?.arabicText }.getOrNull()
+            if (!cached.isNullOrBlank()) out[text] = cached else missing += text
+        }
+        if (missing.isEmpty()) return@withContext out
+
+        val batch = missing.take(EgyptianTranslationProxy.MAX_LINES_PER_REQUEST)
+        when (val result = sentenceProxy.translateLines(batch)) {
+            is ProxyTranslation.Ok -> {
+                result.lines.forEachIndexed { index, arabic ->
+                    val text = batch.getOrNull(index) ?: return@forEachIndexed
+                    if (arabic.isBlank()) return@forEachIndexed
+                    out[text] = arabic
+                    runCatching {
+                        wordDao.cacheLineTranslation(LineTranslationEntity(sourceText = text, arabicText = arabic))
+                    }
+                }
+                runCatching { wordDao.pruneLineTranslations(LINE_CACHE_LIMIT) }
+            }
+            is ProxyTranslation.Failed -> Unit
+        }
+        out
     }
 
     private suspend fun translateInPieces(text: String): String? {

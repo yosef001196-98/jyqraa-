@@ -71,7 +71,7 @@ jobs:
           # failed a release on a transient error. Retry a few times before giving up, so a busy
           # repository cannot stop him getting a build.
           for attempt in 1 2 3; do
-            if ./gradlew :app:testDebugUnitTest --tests "com.example.SentenceParserAndSubtitleTest" --tests "com.example.ExampleUnitTest" --tests "com.example.DailyReviewTest" --no-daemon --no-configuration-cache --stacktrace; then
+            if ./gradlew :app:testDebugUnitTest --tests "com.example.SentenceParserAndSubtitleTest" --tests "com.example.ExampleUnitTest" --tests "com.example.DailyReviewTest" --tests "com.example.SentenceTranslationPlanTest" --no-daemon --no-configuration-cache --stacktrace; then
               exit 0
             fi
             echo "unit tests attempt $attempt failed, retrying"

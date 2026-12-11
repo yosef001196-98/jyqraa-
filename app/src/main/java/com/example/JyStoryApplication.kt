@@ -21,6 +21,7 @@ class AppContainer(application: Application) {
             wordDao = database.wordDao(),
             dictionaryApi = DictionaryNetworkModule.dictionaryApi,
             translateApi = DictionaryNetworkModule.translateApi,
+            sentenceProxy = DictionaryNetworkModule.egyptianProxy,
             preferences = preferences,
         )
     }

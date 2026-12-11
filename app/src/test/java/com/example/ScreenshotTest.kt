@@ -204,6 +204,22 @@ class ScreenshotTest {
     }
 
     @Test
+    fun readerAutoArabic() {
+        // The Arabic of the sentence he is on, translated without being asked.
+        val current = sentences[3].text
+        shoot("reader_auto_arabic") {
+            reader(
+                state().copy(
+                    sentenceTranslations = mapOf(
+                        current to "في الصبح ده وقفت عشان الباب كان مفتوح والنور شغال في أوضة فوق.",
+                    ),
+                ),
+                player(),
+            )
+        }
+    }
+
+    @Test
     fun readerAligning() {
         // The alignment indicator must be visible but not push the text around.
         shoot("reader_aligning") {

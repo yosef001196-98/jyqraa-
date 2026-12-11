@@ -95,6 +95,9 @@ object DictionaryNetworkModule {
             .create(DictionaryApiService::class.java)
     }
 
+    /** Egyptian sentence translation through the app's own proxy. No key in the APK. */
+    val egyptianProxy: EgyptianTranslationProxy by lazy { EgyptianTranslationProxy() }
+
     val translateApi: MyMemoryTranslateService by lazy {
         Retrofit.Builder()
             .baseUrl("https://api.mymemory.translated.net/")
