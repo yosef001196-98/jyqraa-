@@ -137,24 +137,19 @@ fun ReaderScreen(
 
     // Reading by scrolling is reading too: the highlighted sentence, and the Arabic under it, follow
     // the page without him tapping a line. While the audio plays the player owns the highlight.
-    var lastFollowWasScroll by remember { mutableStateOf(false) }
     LaunchedEffect(chapter?.id) {
         snapshotFlow { listState.firstVisibleItemIndex }
             .distinctUntilChanged()
-            .collect { index ->
-                lastFollowWasScroll = true
-                onFollowReadingSentence(index)
-            }
-    }
-    LaunchedEffect(playerState.isPlaying) {
-        if (playerState.isPlaying) lastFollowWasScroll = false
+            .collect { index -> onFollowReadingSentence(index) }
     }
 
     // Smooth auto-scroll to active sentence or sync target
     val scrollTargetIdx = readerState.syncMode?.targetSentenceIndex ?: readerState.currentSentenceIndex
     LaunchedEffect(scrollTargetIdx, readerState.autoFollowAudio, readerState.syncMode) {
-        // A sentence that is already on screen because he scrolled to it needs no scroll of ours.
-        val movedByScroll = lastFollowWasScroll && !playerState.isPlaying && readerState.syncMode == null
+        // Only his own finger keeps the page still: while he drags, our scroll would fight him. Once
+        // he lets go, moving the current sentence (a tap, the audio, a jump) has to bring it into
+        // view, or the highlight walks off the bottom of the page and nothing follows it.
+        val movedByScroll = isDragged && !playerState.isPlaying && readerState.syncMode == null
         if (!movedByScroll && scrollTargetIdx in readerState.sentences.indices && (readerState.autoFollowAudio || readerState.syncMode != null)) {
             val visible = listState.layoutInfo.visibleItemsInfo
             val targetInfo = visible.firstOrNull { it.index == scrollTargetIdx }
