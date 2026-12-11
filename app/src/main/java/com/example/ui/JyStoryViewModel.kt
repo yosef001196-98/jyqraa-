@@ -67,6 +67,20 @@ data class WordSelectionState(
     val lookupResult: WordLookupResult? = null,
 )
 
+/**
+ * One whole line of the story, translated. [needsNetwork] is the offline case the reader has to
+ * understand: the line was never translated, so nothing can be shown until there is a connection.
+ */
+data class LineTranslationState(
+    val sentenceIndex: Int,
+    val sourceText: String,
+    val isLoading: Boolean = true,
+    val arabicText: String? = null,
+    val fromCache: Boolean = false,
+    val needsNetwork: Boolean = false,
+    val failed: Boolean = false,
+)
+
 data class ReaderUiState(
     val story: StoryEntity? = null,
     val chapter: ChapterEntity? = null,
@@ -77,6 +91,7 @@ data class ReaderUiState(
     val autoFollowAudio: Boolean = true,
     val syncMode: SyncModeState? = null,
     val selectedWord: WordSelectionState? = null,
+    val lineTranslation: LineTranslationState? = null,
     val sleepTimerRemainingSec: Int? = null,
     val isShadowingPausing: Boolean = false,
     /** 0..100 while the app is working out where the sentences are in the audio, else null. */
@@ -832,7 +847,7 @@ class JyStoryViewModel(
             isLoading = true,
             lookupResult = null,
         )
-        _readerState.value = _readerState.value.copy(selectedWord = initial)
+        _readerState.value = _readerState.value.copy(selectedWord = initial, lineTranslation = null)
 
         viewModelScope.launch {
             val result = repository.lookupWord(cleanWord)
@@ -847,6 +862,38 @@ class JyStoryViewModel(
 
     fun dismissWordSelection() {
         _readerState.value = _readerState.value.copy(selectedWord = null)
+    }
+
+    /**
+     * Long press on a line: the Arabic of the whole line, not of one word. The word sheet is
+     * closed first so the two can never sit on top of each other.
+     */
+    fun onLineLongPressed(sentenceIndex: Int, sentenceText: String) {
+        val text = sentenceText.trim()
+        if (text.isEmpty()) return
+        _readerState.value = _readerState.value.copy(
+            selectedWord = null,
+            lineTranslation = LineTranslationState(sentenceIndex = sentenceIndex, sourceText = text),
+        )
+        viewModelScope.launch {
+            val result = repository.translateLine(text)
+            val current = _readerState.value.lineTranslation
+            // The reader may have long-pressed another line while this one was in flight.
+            if (current?.sourceText != text) return@launch
+            _readerState.value = _readerState.value.copy(
+                lineTranslation = current.copy(
+                    isLoading = false,
+                    arabicText = result.arabicText,
+                    fromCache = result.fromCache,
+                    needsNetwork = result.needsNetwork,
+                    failed = result.arabicText.isNullOrBlank() && !result.needsNetwork,
+                ),
+            )
+        }
+    }
+
+    fun dismissLineTranslation() {
+        _readerState.value = _readerState.value.copy(lineTranslation = null)
     }
 
     fun pronounceText(text: String) {

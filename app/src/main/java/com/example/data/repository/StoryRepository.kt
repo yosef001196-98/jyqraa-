@@ -5,6 +5,7 @@ import android.net.Uri
 import com.example.data.local.ChapterDao
 import com.example.data.local.ChapterEntity
 import com.example.data.local.DictionaryCacheEntity
+import com.example.data.local.LineTranslationEntity
 import com.example.data.local.ReaderPreferences
 import com.example.data.local.ReaderSettings
 import com.example.data.local.SavedWordEntity
@@ -13,16 +14,25 @@ import com.example.data.local.StoryEntity
 import com.example.data.local.StoryWithChapters
 import com.example.data.local.WordDao
 import com.example.data.remote.DictionaryApiService
+import com.example.data.remote.LineTranslationResult
 import com.example.data.remote.MyMemoryTranslateService
 import com.example.data.remote.WordLookupResult
 import com.example.domain.BackupSerializer
+import com.example.domain.LineChunker
 import com.example.domain.SubtitleAndPdfImporter
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.util.Locale
 import java.util.UUID
+
+/** Lines kept translated on the phone. Enough for months of reading, small enough to stay cheap. */
+private const val LINE_CACHE_LIMIT = 2000
 
 class StoryRepository(
     private val context: Context,
@@ -243,6 +253,57 @@ class StoryRepository(
         }
         result
     }
+
+    /**
+     * The Arabic for a whole line: from the cache when this line was translated before, otherwise
+     * from the translation service, then stored so the next long press is instant and works offline.
+     */
+    suspend fun translateLine(rawText: String): LineTranslationResult = withContext(Dispatchers.IO) {
+        val text = rawText.trim().replace(Regex("\\s+"), " ")
+        if (text.isEmpty()) return@withContext LineTranslationResult(rawText, null)
+
+        wordDao.getLineTranslation(text)?.let { cached ->
+            if (cached.arabicText.isNotBlank()) {
+                return@withContext LineTranslationResult(text, cached.arabicText, fromCache = true)
+            }
+        }
+
+        val arabic = try {
+            translateInPieces(text)
+        } catch (e: IOException) {
+            // No route to the service at all. Say so, instead of pretending the line has none.
+            return@withContext LineTranslationResult(text, null, needsNetwork = true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+
+        if (arabic.isNullOrBlank()) return@withContext LineTranslationResult(text, null)
+
+        // A cache write must never be the thing that breaks a translation the reader already has.
+        runCatching {
+            wordDao.cacheLineTranslation(LineTranslationEntity(sourceText = text, arabicText = arabic))
+            wordDao.pruneLineTranslations(LINE_CACHE_LIMIT)
+        }
+        LineTranslationResult(text, arabic)
+    }
+
+    private suspend fun translateInPieces(text: String): String? {
+        val translated = mutableListOf<String>()
+        for (piece in LineChunker.split(text)) {
+            val out = translateApi.translateEnToAr(piece).responseData?.translatedText?.trim()
+            if (out.isNullOrBlank() || isTranslationServiceComplaint(out)) return null
+            translated += out
+        }
+        return translated.joinToString(" ").trim().ifBlank { null }
+    }
+
+    /** The service answers a quota or length problem with prose in the translated field. */
+    private fun isTranslationServiceComplaint(text: String): Boolean =
+        text.contains("MYMEMORY", ignoreCase = true) ||
+            text.contains("QUERY LENGTH", ignoreCase = true) ||
+            text.contains("INVALID LANGUAGE PAIR", ignoreCase = true)
 
     suspend fun saveOrUpdateWord(
         word: String,

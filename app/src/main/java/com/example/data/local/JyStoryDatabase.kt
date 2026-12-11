@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -11,8 +13,9 @@ import androidx.room.RoomDatabase
         ChapterEntity::class,
         SavedWordEntity::class,
         DictionaryCacheEntity::class,
+        LineTranslationEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class JyStoryDatabase : RoomDatabase() {
@@ -21,6 +24,24 @@ abstract class JyStoryDatabase : RoomDatabase() {
     abstract fun wordDao(): WordDao
 
     companion object {
+        /**
+         * Adds the line-translation cache. Existing stories, chapters and saved words are untouched:
+         * the table is new, so nothing has to be copied or rebuilt.
+         */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `line_translations` " +
+                        "(`sourceText` TEXT NOT NULL, `arabicText` TEXT NOT NULL, " +
+                        "`cachedAt` INTEGER NOT NULL, PRIMARY KEY(`sourceText`))",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_line_translations_cachedAt` " +
+                        "ON `line_translations` (`cachedAt`)",
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: JyStoryDatabase? = null
 
@@ -30,7 +51,8 @@ abstract class JyStoryDatabase : RoomDatabase() {
                     context.applicationContext,
                     JyStoryDatabase::class.java,
                     "jy_story.db",
-                ).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2)
+                    .build().also { INSTANCE = it }
             }
         }
     }

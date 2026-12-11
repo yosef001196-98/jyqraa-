@@ -120,6 +120,8 @@ fun JyStoryApp(viewModel: JyStoryViewModel) {
             viewModel.finishSyncMode(save = true)
         } else if (readerState.selectedWord != null) {
             viewModel.dismissWordSelection()
+        } else if (readerState.lineTranslation != null) {
+            viewModel.dismissLineTranslation()
         } else {
             viewModel.selectTab(AppTab.LIBRARY)
         }
@@ -194,6 +196,8 @@ fun JyStoryApp(viewModel: JyStoryViewModel) {
                             onBackToLibrary = { viewModel.selectTab(AppTab.LIBRARY) },
                             onSelectSentence = viewModel::selectSentence,
                             onWordTapped = viewModel::onWordTapped,
+                            onLongPressLine = viewModel::onLineLongPressed,
+                            onDismissLineTranslation = viewModel::dismissLineTranslation,
                             onDismissWord = viewModel::dismissWordSelection,
                             onPronounceWord = viewModel::pronounceText,
                             onToggleSaveSelectedWord = viewModel::toggleSaveSelectedWord,

@@ -68,6 +68,15 @@ data class WordLookupResult(
     val fromCache: Boolean = false,
 )
 
+/** The Arabic for one whole line, plus what happened when we tried to get it. */
+data class LineTranslationResult(
+    val sourceText: String,
+    val arabicText: String?,
+    val fromCache: Boolean = false,
+    /** No translation and the phone could not reach the service: the line needs a connection once. */
+    val needsNetwork: Boolean = false,
+)
+
 object DictionaryNetworkModule {
 
     private val okHttpClient: OkHttpClient by lazy {

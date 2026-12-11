@@ -78,6 +78,7 @@ import com.example.domain.SentenceParser
 import com.example.player.PlayerPlaybackState
 import com.example.ui.ReaderUiState
 import com.example.ui.WordSelectionState
+import com.example.ui.components.LineTranslationSheet
 import com.example.ui.components.AudioPlayerBar
 import com.example.ui.components.WordLookupSheet
 import com.example.ui.theme.InkBlack
@@ -97,6 +98,8 @@ fun ReaderScreen(
     onBackToLibrary: () -> Unit,
     onSelectSentence: (Int) -> Unit,
     onWordTapped: (Int, String, Int, Int, String) -> Unit,
+    onLongPressLine: (Int, String) -> Unit,
+    onDismissLineTranslation: () -> Unit,
     onDismissWord: () -> Unit,
     onPronounceWord: (String) -> Unit,
     onToggleSaveSelectedWord: () -> Unit,
@@ -480,6 +483,7 @@ fun ReaderScreen(
                             onTapWord = { rawToken, start, end ->
                                 onWordTapped(idx, rawToken, start, end, sentence.text)
                             },
+                            onLongPressLine = { onLongPressLine(idx, sentence.text) },
                         )
                     }
                 }
@@ -593,6 +597,10 @@ fun ReaderScreen(
             onDismiss = onDismissWord,
         )
     }
+
+    readerState.lineTranslation?.let { line ->
+        LineTranslationSheet(state = line, onDismiss = onDismissLineTranslation)
+    }
 }
 
 @Composable
@@ -608,6 +616,7 @@ private fun SentenceItemRow(
     selectedWordText: androidx.compose.ui.graphics.Color,
     onTapSentence: () -> Unit,
     onTapWord: (rawToken: String, start: Int, end: Int) -> Unit,
+    onLongPressLine: () -> Unit,
 ) {
     var layoutResult by remember(sentence.text) { mutableStateOf<TextLayoutResult?>(null) }
 
@@ -646,23 +655,27 @@ private fun SentenceItemRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .pointerInput(sentence.text) {
-                    detectTapGestures { offset ->
-                        val layout = layoutResult
-                        if (layout == null) {
-                            onTapSentence()
-                            return@detectTapGestures
-                        }
-                        val charOffset = layout.getOffsetForPosition(offset)
-                        val tokenRange = findWordTokenRange(sentence.text, charOffset)
-                        if (tokenRange != null) {
-                            val token = sentence.text.substring(tokenRange.first, tokenRange.last + 1)
-                            if (SentenceParser.cleanTappedWord(token).isNotEmpty()) {
-                                onTapWord(token, tokenRange.first, tokenRange.last + 1)
+                    // A long press asks for the whole line; a tap still asks for one word.
+                    detectTapGestures(
+                        onLongPress = { onLongPressLine() },
+                        onTap = { offset ->
+                            val layout = layoutResult
+                            if (layout == null) {
+                                onTapSentence()
                                 return@detectTapGestures
                             }
-                        }
-                        onTapSentence()
-                    }
+                            val charOffset = layout.getOffsetForPosition(offset)
+                            val tokenRange = findWordTokenRange(sentence.text, charOffset)
+                            if (tokenRange != null) {
+                                val token = sentence.text.substring(tokenRange.first, tokenRange.last + 1)
+                                if (SentenceParser.cleanTappedWord(token).isNotEmpty()) {
+                                    onTapWord(token, tokenRange.first, tokenRange.last + 1)
+                                    return@detectTapGestures
+                                }
+                            }
+                            onTapSentence()
+                        },
+                    )
                 },
         ) {
             if (isCurrent) {

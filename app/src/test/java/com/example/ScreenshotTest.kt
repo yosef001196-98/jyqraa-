@@ -17,7 +17,9 @@ import com.example.data.local.ReaderSettings
 import com.example.data.local.StoryEntity
 import com.example.domain.ParsedSentence
 import com.example.player.PlayerPlaybackState
+import com.example.ui.LineTranslationState
 import com.example.ui.ReaderUiState
+import com.example.ui.components.LineTranslationBody
 import com.example.ui.SyncModeState
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.ReaderScreen
@@ -137,6 +139,8 @@ class ScreenshotTest {
                 onBackToLibrary = {},
                 onSelectSentence = {},
                 onWordTapped = { _, _, _, _, _ -> },
+                onLongPressLine = { _, _ -> },
+                onDismissLineTranslation = {},
                 onDismissWord = {},
                 onPronounceWord = {},
                 onToggleSaveSelectedWord = {},
@@ -304,6 +308,55 @@ class ScreenshotTest {
                 onExportBackup = {},
                 onImportBackupUri = {},
             )
+        }
+    }
+
+    // The whole-line sheet. Arabic glyphs may not be in Robolectric's font set, so read the layout
+    // here and the lettering on a phone; the box the text sits in is the same either way.
+    @Test
+    fun lineTranslationTranslated() {
+        shoot("line_translation_translated") {
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.White)) {
+                LineTranslationBody(
+                    state = LineTranslationState(
+                        sentenceIndex = 3,
+                        sourceText = "She stood there long enough for the rain to soak through her coat and reach her shoulders.",
+                        isLoading = false,
+                        arabicText = "وقفت هناك بما يكفي لينفذ المطر من معطفها ويصل إلى كتفيها.",
+                        fromCache = true,
+                    ),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun lineTranslationOffline() {
+        shoot("line_translation_offline") {
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.White)) {
+                LineTranslationBody(
+                    state = LineTranslationState(
+                        sentenceIndex = 3,
+                        sourceText = "She stood there long enough for the rain to soak through her coat and reach her shoulders.",
+                        isLoading = false,
+                        needsNetwork = true,
+                    ),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun lineTranslationLoading() {
+        shoot("line_translation_loading") {
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.White)) {
+                LineTranslationBody(
+                    state = LineTranslationState(
+                        sentenceIndex = 3,
+                        sourceText = "She stood there long enough for the rain to soak through her coat and reach her shoulders.",
+                    ),
+                )
+            }
         }
     }
 }

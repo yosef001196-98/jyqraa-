@@ -66,6 +66,21 @@ data class SavedWordEntity(
     val savedAt: Long = System.currentTimeMillis(),
 )
 
+/**
+ * One translated line of a story, kept so a second long press costs nothing and the same line
+ * still reads offline. Keyed by the line's own text: the same sentence in two chapters is the
+ * same translation, and there is no id to keep in step with the chapter.
+ */
+@Entity(
+    tableName = "line_translations",
+    indices = [Index("cachedAt")],
+)
+data class LineTranslationEntity(
+    @PrimaryKey val sourceText: String,
+    val arabicText: String,
+    val cachedAt: Long = System.currentTimeMillis(),
+)
+
 @Entity(tableName = "dictionary_cache")
 data class DictionaryCacheEntity(
     @PrimaryKey val wordLower: String,

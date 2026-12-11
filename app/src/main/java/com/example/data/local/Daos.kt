@@ -97,4 +97,17 @@ interface WordDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun cacheWord(entry: DictionaryCacheEntity)
+
+    @Query("SELECT * FROM line_translations WHERE sourceText = :sourceText LIMIT 1")
+    suspend fun getLineTranslation(sourceText: String): LineTranslationEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun cacheLineTranslation(entry: LineTranslationEntity)
+
+    /** Keeps the table from growing without limit on a phone that reads a lot. */
+    @Query(
+        "DELETE FROM line_translations WHERE sourceText NOT IN " +
+            "(SELECT sourceText FROM line_translations ORDER BY cachedAt DESC LIMIT :keep)",
+    )
+    suspend fun pruneLineTranslations(keep: Int)
 }
