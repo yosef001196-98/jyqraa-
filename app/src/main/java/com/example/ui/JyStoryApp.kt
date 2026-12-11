@@ -28,6 +28,7 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -82,7 +83,13 @@ fun JyStoryApp(viewModel: JyStoryViewModel) {
     LaunchedEffect(Unit) {
         viewModel.toastEvents.collect { msg ->
             snackbarHostState.currentSnackbarData?.dismiss()
-            snackbarHostState.showSnackbar(msg)
+            // Quiet on purpose: no action, short, and it never takes focus or blocks a tap on the
+            // text underneath while he is reading.
+            snackbarHostState.showSnackbar(
+                message = msg,
+                withDismissAction = false,
+                duration = SnackbarDuration.Short,
+            )
         }
     }
 
