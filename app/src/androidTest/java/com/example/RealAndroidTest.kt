@@ -117,7 +117,9 @@ class RealAndroidTest {
 
     private fun shoot(name: String) {
         val bitmap: Bitmap = instrumentation.uiAutomation.takeScreenshot()
-        val dir = File(instrumentation.targetContext.getExternalFilesDir(null), "screens").apply { mkdirs() }
+        // Internal storage on purpose: Android 11+ hides the external app folder from adb, while
+        // run-as can read this one on a debuggable build.
+        val dir = File(instrumentation.targetContext.filesDir, "screens").apply { mkdirs() }
         FileOutputStream(File(dir, "$name.png")).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 

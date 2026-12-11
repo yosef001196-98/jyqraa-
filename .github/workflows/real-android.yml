@@ -80,7 +80,13 @@ jobs:
             ./gradlew :app:connectedDebugAndroidTest --no-daemon --no-configuration-cache
             TEST_EXIT=$?
             mkdir -p screenshots
-            adb pull /sdcard/Android/data/com.aistudio.jystory.mkrvxn/files/screens screenshots || true
+            # Android 11+ hides /sdcard/Android/data from adb, so the app's own internal folder
+            # is read through run-as, which works because the debug build is debuggable.
+            adb shell run-as com.aistudio.jystory.mkrvxn ls files/screens || true
+            for name in $(adb shell run-as com.aistudio.jystory.mkrvxn ls files/screens 2>/dev/null | tr -d '\r'); do
+              adb exec-out run-as com.aistudio.jystory.mkrvxn cat "files/screens/$name" > "screenshots/$name" || true
+            done
+            ls -l screenshots || true
             adb logcat -d > logcat.txt || true
             adb shell pm list packages | grep jystory || true
             echo "test exit: $TEST_EXIT"
