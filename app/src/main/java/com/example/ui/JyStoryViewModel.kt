@@ -138,6 +138,16 @@ object AutoAlign {
 private const val AUTO_ALIGN_TIMEOUT_MS = 120_000L
 
 /** How long to stay quiet after a translation attempt came back empty. */
+/**
+ * The Arabic already on screen survives a second open of the same chapter, and a different chapter
+ * starts with none: the same sentence text in another story is a different translation to show.
+ */
+internal fun carriedTranslations(
+    previousChapterId: String?,
+    openingChapterId: String,
+    previous: Map<String, String>,
+): Map<String, String> = if (previousChapterId == openingChapterId) previous else emptyMap()
+
 private const val TRANSLATION_RETRY_BASE_MS = 5_000L
 private const val TRANSLATION_RETRY_MAX_MS = 60_000L
 
@@ -665,6 +675,15 @@ class JyStoryViewModel(
             syncMode = null,
             selectedWord = null,
             sleepTimerRemainingSec = _readerState.value.sleepTimerRemainingSec,
+            // Opening the same chapter again (the app restores the last one on launch, then he taps
+            // it in the library) rebuilt this state with no Arabic in it, and the translation
+            // request never fired again because the chapter and the sentence were unchanged. The
+            // Arabic he already had is carried over instead of being wiped.
+            sentenceTranslations = carriedTranslations(
+                previousChapterId = _readerState.value.chapter?.id,
+                openingChapterId = chapter.id,
+                previous = _readerState.value.sentenceTranslations,
+            ),
         )
 
         // Bookkeeping that the reader does not need in order to render.
@@ -676,6 +695,8 @@ class JyStoryViewModel(
         }
 
         startAutoAlign(chapter, sentences)
+        // Ask for the sentence he is on now, whatever the previous chapter left behind.
+        requestSentenceTranslations(initialIdx)
         prefetchChapterTranslations()
 
         audioController.loadAudio(
