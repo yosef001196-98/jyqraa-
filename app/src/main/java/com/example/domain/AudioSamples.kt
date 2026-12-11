@@ -22,13 +22,21 @@ object AudioSamples {
 
     const val FRAME_MS = 20
 
-    data class Envelope(val loudnessDb: DoubleArray, val frameMs: Int) {
+    data class Envelope(
+        val loudnessDb: DoubleArray,
+        val frameMs: Int,
+        /** True when decoding stopped before the end of the recording, so the timeline would be short. */
+        val truncated: Boolean = false,
+    ) {
         val durationMs: Long get() = loudnessDb.size.toLong() * frameMs
     }
 
     /** Called with 0..100 so the reader can show how far the alignment has got. */
     fun envelopeFor(path: String, onProgress: (Int) -> Unit = {}): Envelope? {
         return try {
+            // A chapter can point at an audio file that has since been moved or deleted; check
+            // before opening a decoder for it.
+            if (!java.io.File(path).exists()) return null
             decode(path, onProgress)
         } catch (e: Exception) {
             CrashLog.crumb("audio decode failed: ${e.message}")
@@ -69,11 +77,13 @@ object AudioSamples {
             var sawInputEnd = false
             var lastStep = -1
             var stalled = 0
+            var truncated = false
             val deadline = SystemClock.elapsedRealtime() + MAX_DECODE_MS
 
             while (true) {
                 if (SystemClock.elapsedRealtime() > deadline) {
                     CrashLog.crumb("audio decode hit its time limit after ${frames.count} frames")
+                    truncated = true
                     break
                 }
                 if (!sawInputEnd) {
@@ -106,7 +116,12 @@ object AudioSamples {
                         // If the decoder stops producing after the input ended, stop waiting.
                         if (sawInputEnd) {
                             stalled++
-                            if (stalled > 50) break
+                            if (stalled > 50) {
+                                // The codec stopped early; the envelope would be shorter than the
+                                // recording, so it must not be used as a timeline.
+                                truncated = true
+                                break
+                            }
                         }
                     }
                     else -> if (outIndex >= 0) {
@@ -130,7 +145,7 @@ object AudioSamples {
                 }
             }
 
-            val envelope = frames.toEnvelope()
+            val envelope = frames.toEnvelope()?.copy(truncated = truncated)
             if (envelope == null || envelope.durationMs < 2_000L) return null
             onProgress(100)
             return envelope

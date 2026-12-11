@@ -304,9 +304,14 @@ class JyStoryViewModel(
             // It must never block reading, never show an error, and never leave the highlight worse
             // than it is: any failure or a timeline that does not cover the recording leaves the
             // duration-based timeline exactly as it was.
-            val finished = runCatching {
+            val finished = try {
                 withTimeoutOrNull(AUTO_ALIGN_TIMEOUT_MS) { buildTimeline(chapter, sentences, audioPath) }
-            }.onFailure { CrashLog.crumb("auto-align failed ${chapter.id}: ${it.message}") }.getOrNull()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                CrashLog.crumb("auto-align failed ${chapter.id}: ${e.message}")
+                null
+            }
 
             val current = _readerState.value
             if (finished == null || current.chapter?.id != chapter.id) {
@@ -352,6 +357,12 @@ class JyStoryViewModel(
                 }
             }
         } ?: return null
+        // A partly decoded recording would give a timeline that finishes early and runs ahead of
+        // the voice for the rest of the chapter.
+        if (envelope.truncated) {
+            CrashLog.crumb("auto-align rejected ${chapter.id}: decode was cut short")
+            return null
+        }
         val durationMs = envelope.durationMs
         if (durationMs <= 0L) return null
         val segments = withContext(Dispatchers.Default) {

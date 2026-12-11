@@ -63,7 +63,13 @@ object CrashLog {
         if (crashFile != null) {
             val report = runCatching { crashFile.readText() }.getOrNull()
             if (report != null) {
-                show(activity, "JY Story crashed last time", report) { crashFile.delete() }
+                // Kept on disk after it is shown, under a name that will not be shown again, so
+                // closing the dialog cannot lose the evidence.
+                show(activity, "JY Story crashed last time", report) {
+                    runCatching {
+                        crashFile.renameTo(File(crashDir, "kept-${crashFile.name}"))
+                    }
+                }
                 return
             }
         }
@@ -122,8 +128,11 @@ object CrashLog {
         }.getOrNull() ?: return null
         val lastReported = runCatching { File(dir, "reported-exit.txt").readText().trim().toLong() }.getOrNull()
         val now = System.currentTimeMillis()
-        // Only the runs before this one, and only if it has not already been reported.
-        val exit = reasons.firstOrNull { it.timestamp < now - 3_000L && it.timestamp > (lastReported ?: 0L) }
+        // Nothing from before this install is his problem, and nothing already reported is repeated.
+        val firstLaunch = runCatching { File(dir, "first-launch.txt").readText().trim().toLong() }.getOrNull()
+            ?: now.also { runCatching { File(dir, "first-launch.txt").writeText(now.toString()) } }
+        val since = maxOf(lastReported ?: 0L, firstLaunch)
+        val exit = reasons.firstOrNull { it.timestamp < now - 3_000L && it.timestamp > since }
             ?: return null
         val text = when (exit.reason) {
             ApplicationExitInfo.REASON_LOW_MEMORY -> "the phone stopped it to free memory"
@@ -131,7 +140,8 @@ object CrashLog {
             ApplicationExitInfo.REASON_CRASH -> "it crashed"
             ApplicationExitInfo.REASON_CRASH_NATIVE -> "it crashed in native code"
             ApplicationExitInfo.REASON_SIGNALED -> "the system killed it"
-            ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "it was using too much of the phone"
+            ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE ->
+                if (Build.VERSION.SDK_INT >= 34) "it was using too much of the phone" else return null
             ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "it failed to start"
             else -> return null
         }

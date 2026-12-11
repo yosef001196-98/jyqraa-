@@ -152,7 +152,7 @@ fun JyStoryApp(viewModel: JyStoryViewModel) {
 
                     // Back to a plain swap: the cross-fade kept the outgoing screen composed too,
                     // which is extra work at exactly the moment the phone is already busy.
-                    Box(modifier = Modifier.weight(1f)) {
+                    Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                     when (currentTab) {
                         AppTab.LIBRARY -> LibraryScreen(
                             stories = stories,
