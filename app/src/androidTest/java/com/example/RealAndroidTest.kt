@@ -423,9 +423,16 @@ class RealAndroidTest {
     fun i_readerIsFullHeightWithOneTitle() {
         // A chapter named after its story, with audio, which is what he had: the top bar printed the
         // same name twice and carried the two-arrow sync button.
-        seedChapter(withAudio = true, storyTitle = "The Open Gate", chapterName = "The Open Gate")
-        // This chapter is named after its story, which is the case that printed the name twice.
-        openTheChapter("The Open Gate")
+        // This chapter is named after its story, which is the case that printed the name twice, so
+        // the row is opened by its own tag rather than by a name that the story shares.
+        val (_, chapterId) = seedChapter(
+            withAudio = true,
+            storyTitle = "The Open Gate",
+            chapterName = "The Open Gate",
+        )
+        waitForTag("chapter_item_$chapterId")
+        rule.onNodeWithTag("chapter_item_$chapterId").performClick()
+        waitForText(sentenceOne)
 
         val titles = rule.onAllNodesWithText("The Open Gate", useUnmergedTree = true)
             .fetchSemanticsNodes().size
