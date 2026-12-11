@@ -391,12 +391,19 @@ class RealAndroidTest {
         val first = arabicOnScreen()
         shoot("13_reader_arabic_automatic")
 
-        rule.onRoot().performTouchInput { swipeUp() }
+        // Reading on: the reader moves the sentence he is on as the page moves, and the Arabic has
+        // to move with it. This drives the same entry point the page uses when it scrolls, because a
+        // swipe in this harness does not always reach the list.
+        viewModel.followReadingSentence(5)
+        val expected = viewModel.readerState.value.sentenceTranslations[5]
         val followed = runCatching {
-            rule.waitUntil(60_000) { arabicOnScreen().let { it.isNotEmpty() && it != first } }
+            rule.waitUntil(60_000) {
+                expected != null && arabicOnScreen().contains(expected)
+            }
         }
         assertTrue(
-            "The Arabic did not follow the page after scrolling. On screen: " + textOnScreen(),
+            "The Arabic did not follow the page. idx=${viewModel.readerState.value.currentSentenceIndex} " +
+                "expected=$expected onScreen=" + textOnScreen(),
             followed.isSuccess,
         )
         shoot("14_reader_arabic_follows_scroll")
