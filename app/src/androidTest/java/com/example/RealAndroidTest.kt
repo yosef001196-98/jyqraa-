@@ -29,6 +29,7 @@ import java.nio.ByteOrder
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.FixMethodOrder
@@ -69,6 +70,8 @@ class RealAndroidTest {
     private fun seedChapter(
         withAudio: Boolean = false,
         text: String = chapterText,
+        storyTitle: String = "Emulator Story",
+        chapterName: String = "Chapter One",
     ): Pair<StoryEntity, String> = runBlocking {
         val audioUri = if (withAudio) {
             val wav = File(app.cacheDir, "spoken.wav").apply { writeWavWithPauses(this) }
@@ -77,8 +80,8 @@ class RealAndroidTest {
             null
         }
         val result = repository.addChapter(
-            storyTitleInput = "Emulator Story",
-            chapterNameInput = "Chapter One",
+            storyTitleInput = storyTitle,
+            chapterNameInput = chapterName,
             text = text,
             isLineMode = false,
             syncedTimesMs = null,
@@ -412,5 +415,29 @@ class RealAndroidTest {
             followed.isSuccess,
         )
         shoot("14_reader_arabic_follows_scroll")
+    }
+
+    // ---- 9. the reader's top bar ----
+
+    @Test
+    fun i_readerIsFullHeightWithOneTitle() {
+        // A chapter named after its story, with audio, which is what he had: the top bar printed the
+        // same name twice and carried the two-arrow sync button.
+        seedChapter(withAudio = true, storyTitle = "The Open Gate", chapterName = "The Open Gate")
+        openTheChapter()
+
+        val titles = rule.onAllNodesWithText("The Open Gate", useUnmergedTree = true)
+            .fetchSemanticsNodes().size
+        assertEquals("The chapter name is printed $titles times in the top bar", 1, titles)
+        assertTrue(
+            "The sync button is still in the top bar",
+            rule.onAllNodesWithTag("sync_mode_button").fetchSemanticsNodes().isEmpty(),
+        )
+        // The reader is deliberately full height: no tab strip under the page.
+        assertTrue(
+            "The tab bar is still under the reader",
+            rule.onAllNodesWithText("Practice", useUnmergedTree = true).fetchSemanticsNodes().isEmpty(),
+        )
+        shoot("15_reader_full_height")
     }
 }

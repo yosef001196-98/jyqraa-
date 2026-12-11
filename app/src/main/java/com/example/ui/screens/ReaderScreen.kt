@@ -45,6 +45,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -247,13 +248,17 @@ fun ReaderScreen(
             }
 
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = story.title,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                // One title only. When a chapter carries the story's own name (a single-chapter
+                // story, or a chapter he named after the story) both lines printed the same text.
+                if (!story.title.trim().equals(chapter.name.trim(), ignoreCase = true)) {
+                    Text(
+                        text = story.title,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Text(
                     text = chapter.name,
                     style = MaterialTheme.typography.titleMedium,
@@ -261,46 +266,6 @@ fun ReaderScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-
-            if (playerState.hasMedia) {
-                Surface(
-                    onClick = {
-                        if (readerState.syncMode != null) onFinishSync(true) else onStartSync()
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (readerState.syncMode != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-                    contentColor = if (readerState.syncMode != null) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                    tonalElevation = 2.dp,
-                    modifier = Modifier
-                        .height(40.dp)
-                        .testTag("sync_mode_button"),
-                ) {
-                    // Icon only while idle: the label used to eat the space the chapter title needs.
-                    Row(
-                        modifier = Modifier
-                            .then(if (readerState.syncMode == null) Modifier.width(40.dp) else Modifier)
-                            .padding(horizontal = if (readerState.syncMode == null) 0.dp else 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Sync,
-                            contentDescription = if (readerState.syncMode != null) {
-                                "Save the timings you marked"
-                            } else if (!chapter.syncedTimesJson.isNullOrBlank()) {
-                                "Re-sync text with audio"
-                            } else {
-                                "Sync text with audio"
-                            },
-                            modifier = Modifier.size(20.dp),
-                        )
-                        if (readerState.syncMode != null) {
-                            Spacer(Modifier.width(6.dp))
-                            Text(text = "Save", style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                }
             }
 
             Box {
@@ -348,6 +313,27 @@ fun ReaderScreen(
                                 checked = settings.useSerifFont,
                                 onCheckedChange = onSetUseSerif,
                             )
+                        }
+
+                        // Manual sync is the fallback for a chapter the automatic alignment could
+                        // not work out. It used to sit in the top bar as a two-arrow button on
+                        // every chapter with audio, where it looked like clutter.
+                        if (playerState.hasMedia) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("Sync text with audio", style = MaterialTheme.typography.bodyMedium)
+                                TextButton(
+                                    onClick = {
+                                        showAppearanceMenu = false
+                                        if (readerState.syncMode != null) onFinishSync(true) else onStartSync()
+                                    },
+                                ) {
+                                    Text(if (readerState.syncMode != null) "Save" else "Start")
+                                }
+                            }
                         }
 
                         Text("Theme", style = MaterialTheme.typography.labelLarge)
@@ -421,7 +407,7 @@ fun ReaderScreen(
             val textStyle = TextStyle(
                 fontFamily = readingFontFamily,
                 fontSize = settings.fontSizeSp.sp,
-                lineHeight = (settings.fontSizeSp * 1.65f).sp,
+                lineHeight = (settings.fontSizeSp * 1.75f).sp,
                 color = MaterialTheme.colorScheme.onBackground,
             )
 
@@ -454,12 +440,14 @@ fun ReaderScreen(
                         .widthIn(max = 860.dp)
                         .fillMaxSize(),
                     contentPadding = PaddingValues(
-                        start = 14.dp,
-                        end = 14.dp,
-                        top = 8.dp,
-                        bottom = 84.dp,
+                        // Wider margins and more air between sentences: the reader is now the whole
+                        // screen, so the page can breathe instead of packing lines to fit a tab bar.
+                        start = 22.dp,
+                        end = 20.dp,
+                        top = 12.dp,
+                        bottom = 24.dp,
                     ),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     itemsIndexed(
                         items = readerState.sentences,

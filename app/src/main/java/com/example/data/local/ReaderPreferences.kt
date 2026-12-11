@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.map
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "jy_story_prefs")
 
 data class ReaderSettings(
-    val fontSizeSp: Int = 22,
+    val fontSizeSp: Int = 26,
     val themeMode: ReaderThemeMode = ReaderThemeMode.SYSTEM,
     val useSerifFont: Boolean = true,
     val playbackSpeed: Float = 1.0f,
@@ -44,7 +44,7 @@ class ReaderPreferences(private val context: Context) {
         val themeName = prefs[Keys.THEME_MODE] ?: ReaderThemeMode.SYSTEM.name
         val mode = runCatching { ReaderThemeMode.valueOf(themeName) }.getOrDefault(ReaderThemeMode.SYSTEM)
         ReaderSettings(
-            fontSizeSp = (prefs[Keys.FONT_SIZE_SP] ?: 22).coerceIn(16, 36),
+            fontSizeSp = (prefs[Keys.FONT_SIZE_SP] ?: 26).coerceIn(16, 36),
             themeMode = mode,
             useSerifFont = prefs[Keys.USE_SERIF] ?: true,
             playbackSpeed = (prefs[Keys.PLAYBACK_SPEED] ?: 1.0f).coerceIn(0.5f, 2.0f),

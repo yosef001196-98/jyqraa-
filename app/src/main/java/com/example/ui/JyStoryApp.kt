@@ -142,7 +142,10 @@ fun JyStoryApp(viewModel: JyStoryViewModel) {
                 snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                 contentWindowInsets = WindowInsets.safeDrawing,
                 bottomBar = {
-                    if (!useNavRail) {
+                    // The reader is the one screen without tabs. He reads there for a long time and
+                    // asked for the page rather than a strip of tabs under it, with the back arrow
+                    // as the way out, so this is on purpose and not a bar that got pushed off.
+                    if (!useNavRail && currentTab != AppTab.READER) {
                         JyBottomNavBar(
                             currentTab = currentTab,
                             onSelectTab = viewModel::selectTab,
@@ -155,7 +158,7 @@ fun JyStoryApp(viewModel: JyStoryViewModel) {
                         .fillMaxSize()
                         .padding(innerPadding),
                 ) {
-                    if (useNavRail) {
+                    if (useNavRail && currentTab != AppTab.READER) {
                         JyNavRail(
                             currentTab = currentTab,
                             onSelectTab = viewModel::selectTab,
