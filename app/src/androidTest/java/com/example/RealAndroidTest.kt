@@ -3,7 +3,12 @@ package com.example
 import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performClick
@@ -60,7 +65,10 @@ class RealAndroidTest {
 
     // ---- helpers ----
 
-    private fun seedChapter(withAudio: Boolean = false): Pair<StoryEntity, String> = runBlocking {
+    private fun seedChapter(
+        withAudio: Boolean = false,
+        text: String = chapterText,
+    ): Pair<StoryEntity, String> = runBlocking {
         val audioUri = if (withAudio) {
             val wav = File(app.cacheDir, "spoken.wav").apply { writeWavWithPauses(this) }
             android.net.Uri.fromFile(wav)
@@ -70,7 +78,7 @@ class RealAndroidTest {
         val result = repository.addChapter(
             storyTitleInput = "Emulator Story",
             chapterNameInput = "Chapter One",
-            text = chapterText,
+            text = text,
             isLineMode = false,
             syncedTimesMs = null,
             audioUri = audioUri,
@@ -310,5 +318,54 @@ class RealAndroidTest {
         rule.onAllNodesWithTag("reader_back_button")[0].performClick()
         waitForText("Library")
         shoot("07_library_after_reading")
+    }
+
+    // ---- 8. the Arabic arrives by itself, with no tap ----
+
+    private val longChapterText = sentenceOne + " " + listOf(
+        "Its windows were dark and the gate had been tied shut with wire.",
+        "Maria had walked past it every morning for eleven years.",
+        "That morning she stopped and looked at the open gate.",
+        "The path led around the side of the house.",
+        "A window stood open on the first floor.",
+        "She could hear a radio playing somewhere inside.",
+        "The door was not locked.",
+        "She put her hand on the cold handle and waited.",
+        "Inside, the hallway smelled of old wood and rain.",
+        "A clock ticked in the room to her left.",
+        "Nobody came to meet her.",
+    ).joinToString(" ")
+
+    private val arabicText = SemanticsMatcher("Arabic text") { node ->
+        val texts = node.config.getOrNull(SemanticsProperties.Text)
+        texts != null && texts.any { line -> line.text.any { ch -> ch in '\u0600'..'\u06FF' } }
+    }
+
+    private fun arabicOnScreen(): List<String> =
+        rule.onAllNodes(arabicText).fetchSemanticsNodes().mapNotNull { node ->
+            node.config.getOrNull(SemanticsProperties.Text)
+                ?.map { it.text }
+                ?.firstOrNull { text -> text.any { ch -> ch in '\u0600'..'\u06FF' } }
+        }
+
+    /**
+     * What he asked for: the Arabic comes up on its own under the sentence he is reading. Nothing is
+     * tapped and nothing is played here, and then the page is scrolled to prove it follows him.
+     */
+    @Test
+    fun h_arabicArrivesWithoutATap() {
+        seedChapter(text = longChapterText)
+        openTheChapter()
+
+        rule.waitUntil(60_000) { arabicOnScreen().isNotEmpty() }
+        val first = arabicOnScreen()
+        assertTrue("No Arabic appeared under the sentence without a tap", first.isNotEmpty())
+        shoot("13_reader_arabic_automatic")
+
+        rule.onRoot().performTouchInput { swipeUp() }
+        rule.waitUntil(60_000) { arabicOnScreen().let { it.isNotEmpty() && it != first } }
+        val afterScroll = arabicOnScreen()
+        assertTrue("The Arabic did not follow the page after scrolling", afterScroll != first)
+        shoot("14_reader_arabic_follows_scroll")
     }
 }

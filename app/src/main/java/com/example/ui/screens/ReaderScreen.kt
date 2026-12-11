@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import com.example.util.CrashLog
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +52,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -91,6 +93,7 @@ fun ReaderScreen(
     savedWords: List<SavedWordEntity>,
     onBackToLibrary: () -> Unit,
     onSelectSentence: (Int) -> Unit,
+    onFollowReadingSentence: (Int) -> Unit,
     onWordTapped: (Int, String, Int, Int, String) -> Unit,
     onLongPressLine: (Int, String) -> Unit,
     onDismissLineTranslation: () -> Unit,
@@ -131,10 +134,27 @@ fun ReaderScreen(
         }
     }
 
+    // Reading by scrolling is reading too: the highlighted sentence, and the Arabic under it, follow
+    // the page without him tapping a line. While the audio plays the player owns the highlight.
+    var lastFollowWasScroll by remember { mutableStateOf(false) }
+    LaunchedEffect(chapter?.id) {
+        snapshotFlow { listState.firstVisibleItemIndex }
+            .distinctUntilChanged()
+            .collect { index ->
+                lastFollowWasScroll = true
+                onFollowReadingSentence(index)
+            }
+    }
+    LaunchedEffect(playerState.isPlaying) {
+        if (playerState.isPlaying) lastFollowWasScroll = false
+    }
+
     // Smooth auto-scroll to active sentence or sync target
     val scrollTargetIdx = readerState.syncMode?.targetSentenceIndex ?: readerState.currentSentenceIndex
     LaunchedEffect(scrollTargetIdx, readerState.autoFollowAudio, readerState.syncMode) {
-        if (scrollTargetIdx in readerState.sentences.indices && (readerState.autoFollowAudio || readerState.syncMode != null)) {
+        // A sentence that is already on screen because he scrolled to it needs no scroll of ours.
+        val movedByScroll = lastFollowWasScroll && !playerState.isPlaying && readerState.syncMode == null
+        if (!movedByScroll && scrollTargetIdx in readerState.sentences.indices && (readerState.autoFollowAudio || readerState.syncMode != null)) {
             val visible = listState.layoutInfo.visibleItemsInfo
             val targetInfo = visible.firstOrNull { it.index == scrollTargetIdx }
             val viewportHeight = listState.layoutInfo.viewportEndOffset - listState.layoutInfo.viewportStartOffset

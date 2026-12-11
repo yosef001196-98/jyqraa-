@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -137,7 +138,8 @@ object AutoAlign {
 private const val AUTO_ALIGN_TIMEOUT_MS = 120_000L
 
 /** How long to stay quiet after a translation attempt came back empty. */
-private const val TRANSLATION_QUIET_MS = 5 * 60 * 1000L
+private const val TRANSLATION_RETRY_BASE_MS = 5_000L
+private const val TRANSLATION_RETRY_MAX_MS = 60_000L
 
 /** Sentences per request: the one he is on plus five ahead, about a minute of reading. */
 private const val TRANSLATION_BATCH_SIZE = 6
@@ -190,6 +192,8 @@ class JyStoryViewModel(
     private val translatedSentences = mutableSetOf<String>()
     /** No more translation attempts before this moment: a dead connection must not become a loop. */
     private var translationQuietUntilMs = 0L
+    private var translationFailures = 0
+    private var chapterPrefetchJob: Job? = null
     /** Furthest sentence index already asked for in this chapter, so a batch is not re-asked. */
     private var translationWatermark = -1
     private var translationChapterId: String? = null
@@ -355,6 +359,69 @@ class JyStoryViewModel(
         }
     }
 
+    /**
+     * The sentence he has scrolled to. Reading by scrolling is still reading, so the highlighted
+     * sentence, and the Arabic under it, follow the page without him tapping a line. While the
+     * audio plays the player owns the highlight, so this does nothing then.
+     */
+    fun followReadingSentence(index: Int) {
+        val state = _readerState.value
+        if (state.syncMode != null || playerState.value.isPlaying) return
+        if (index !in state.sentences.indices || index == state.currentSentenceIndex) return
+        _readerState.value = state.copy(currentSentenceIndex = index)
+    }
+
+    /**
+     * Translates the rest of the chapter in the background, a few sentences at a time, so the
+     * Arabic is already there when he reaches it and is cached on the phone for the next read.
+     *
+     * It stops when he leaves the chapter, and gives up after a few failures in a row rather than
+     * hammering a service that is having a bad day: whatever is missing stays retryable.
+     */
+    private fun prefetchChapterTranslations() {
+        chapterPrefetchJob?.cancel()
+        chapterPrefetchJob = viewModelScope.launch {
+            val sentences = _readerState.value.sentences.map { it.text }
+            if (sentences.isEmpty()) return@launch
+            var index = 0
+            var failures = 0
+            while (index < sentences.size) {
+                // The sentence he is actually on goes first.
+                if (sentenceTranslationJob?.isActive == true) {
+                    delay(600)
+                    continue
+                }
+                val pending = SentenceTranslationPlan.pending(
+                    currentIndex = index,
+                    sentences = sentences,
+                    known = translatedSentences + _readerState.value.sentenceTranslations.keys,
+                    lookAhead = TRANSLATION_BATCH_SIZE - 1,
+                )
+                if (pending.isEmpty()) {
+                    index += TRANSLATION_BATCH_SIZE
+                    continue
+                }
+                val got = runCatching {
+                    repository.translateSentencesForReading(pending)
+                }.getOrDefault(emptyMap())
+                if (got.isEmpty()) {
+                    failures++
+                    if (failures >= 3) return@launch
+                    delay(3_000L * failures)
+                    continue
+                }
+                failures = 0
+                translatedSentences += got.keys
+                _readerState.update { state ->
+                    state.copy(sentenceTranslations = state.sentenceTranslations + got)
+                }
+                index += TRANSLATION_BATCH_SIZE
+                // Stay polite to a proxy the music app shares.
+                delay(400)
+            }
+        }
+    }
+
     private fun requestSentenceTranslations(currentIndex: Int) {
         if (System.currentTimeMillis() < translationQuietUntilMs) return
         if (sentenceTranslationJob?.isActive == true) return
@@ -388,17 +455,23 @@ class JyStoryViewModel(
         sentenceTranslationJob = viewModelScope.launch {
             val got = runCatching { repository.translateSentencesForReading(pending) }.getOrDefault(emptyMap())
             if (got.isEmpty()) {
-                // Nothing came back and nothing was cached. Stay quiet for a while instead of
-                // asking again on every sentence he turns to, and leave the gap retryable.
-                translationQuietUntilMs = System.currentTimeMillis() + TRANSLATION_QUIET_MS
+                // Nothing came back and nothing was cached. Back off, but not for long: the first
+                // request of a session can fail on a bad connection, and waiting minutes for the
+                // next try is what left him reading with no Arabic at all.
+                translationFailures++
+                val wait = (TRANSLATION_RETRY_BASE_MS shl (translationFailures - 1))
+                    .coerceAtMost(TRANSLATION_RETRY_MAX_MS)
+                translationQuietUntilMs = System.currentTimeMillis() + wait
                 return@launch
             }
+            translationFailures = 0
             translatedSentences += got.keys
             translationWatermark = minOf(from + TRANSLATION_BATCH_SIZE - 1, sentences.lastIndex)
-            val current = _readerState.value
-            _readerState.value = current.copy(
-                sentenceTranslations = current.sentenceTranslations + got,
-            )
+            // update, not value = copy: a player tick can land between the read and the write and
+            // would otherwise put back a state without these translations in it.
+            _readerState.update { state ->
+                state.copy(sentenceTranslations = state.sentenceTranslations + got)
+            }
         }
     }
 
@@ -566,10 +639,14 @@ class JyStoryViewModel(
         val sentences = parsed.first
         val timings = parsed.second
         timingsDurationMs = chapter.durationMs
-        val initialIdx = if (timings.isNotEmpty() && chapter.lastPositionMs > 0L) {
-            SentenceParser.findSentenceIndexAt(timings, chapter.lastPositionMs)
-        } else {
-            -1
+        val initialIdx = when {
+            timings.isNotEmpty() && chapter.lastPositionMs > 0L ->
+                SentenceParser.findSentenceIndexAt(timings, chapter.lastPositionMs)
+            // A chapter with no audio has no position to read from, and -1 left the reader with no
+            // highlighted sentence at all, so the Arabic under it never appeared until he tapped a
+            // line. He is reading, so the sentence he is on is the one the page shows.
+            sentences.isEmpty() -> -1
+            else -> chapter.scrollIndex.coerceIn(0, sentences.lastIndex)
         }
         CrashLog.crumb(
             "open chapter ${chapter.id} sentences=${sentences.size} chars=${chapter.text.length} " +
@@ -598,6 +675,7 @@ class JyStoryViewModel(
         }
 
         startAutoAlign(chapter, sentences)
+        prefetchChapterTranslations()
 
         audioController.loadAudio(
             audioPath = chapter.audioPath,

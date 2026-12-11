@@ -198,6 +198,7 @@ fun JyStoryApp(viewModel: JyStoryViewModel) {
                             savedWords = savedWords,
                             onBackToLibrary = { viewModel.selectTab(AppTab.LIBRARY) },
                             onSelectSentence = viewModel::selectSentence,
+                            onFollowReadingSentence = viewModel::followReadingSentence,
                             onWordTapped = viewModel::onWordTapped,
                             onLongPressLine = viewModel::onLineLongPressed,
                             onDismissLineTranslation = viewModel::dismissLineTranslation,

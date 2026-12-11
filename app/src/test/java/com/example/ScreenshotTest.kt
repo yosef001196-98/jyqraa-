@@ -161,6 +161,7 @@ class ScreenshotTest {
                 savedWords = emptyList(),
                 onBackToLibrary = {},
                 onSelectSentence = {},
+                onFollowReadingSentence = {},
                 onWordTapped = { _, _, _, _, _ -> },
                 onLongPressLine = { _, _ -> },
                 onDismissLineTranslation = {},
