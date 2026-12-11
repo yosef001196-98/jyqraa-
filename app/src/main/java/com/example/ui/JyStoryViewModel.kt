@@ -358,6 +358,7 @@ class JyStoryViewModel(
                 .map { state -> state.chapter?.id to state.currentSentenceIndex }
                 .distinctUntilChanged()
                 .collect { (chapterId, index) ->
+                    CrashLog.crumb("translate observer chapter=${chapterId?.take(6)} idx=$index")
                     if (chapterId == null || index < 0) return@collect
                     if (chapterId != translationChapterId) {
                         translationChapterId = chapterId
@@ -378,6 +379,7 @@ class JyStoryViewModel(
         val state = _readerState.value
         if (state.syncMode != null || playerState.value.isPlaying) return
         if (index !in state.sentences.indices || index == state.currentSentenceIndex) return
+        CrashLog.crumb("reader followed scroll to idx=$index")
         _readerState.value = state.copy(currentSentenceIndex = index)
     }
 
@@ -462,12 +464,14 @@ class JyStoryViewModel(
             return
         }
 
+        CrashLog.crumb("translate asking idx=$from pending=${pending.size}")
         sentenceTranslationJob = viewModelScope.launch {
             val got = runCatching { repository.translateSentencesForReading(pending) }.getOrDefault(emptyMap())
             if (got.isEmpty()) {
                 // Nothing came back and nothing was cached. Back off, but not for long: the first
                 // request of a session can fail on a bad connection, and waiting minutes for the
                 // next try is what left him reading with no Arabic at all.
+                CrashLog.crumb("translate nothing came back for idx=$from pending=${pending.size}")
                 translationFailures++
                 val wait = (TRANSLATION_RETRY_BASE_MS shl (translationFailures - 1))
                     .coerceAtMost(TRANSLATION_RETRY_MAX_MS)
@@ -694,6 +698,7 @@ class JyStoryViewModel(
             }.onFailure { CrashLog.crumb("open bookkeeping failed: ${it.message}") }
         }
 
+        CrashLog.crumb("reader opened chapter=${chapter.id} sentences=${sentences.size} idx=$initialIdx")
         startAutoAlign(chapter, sentences)
         // Ask for the sentence he is on now, whatever the previous chapter left behind.
         requestSentenceTranslations(initialIdx)

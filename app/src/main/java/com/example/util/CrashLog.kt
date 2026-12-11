@@ -39,6 +39,9 @@ object CrashLog {
 
     /** One short line per meaningful action, so a report says what came just before. */
     fun crumb(message: String) {
+        // Logcat as well as the file: a test run in CI can only read logcat, and the file lives in
+        // the app's external storage where adb cannot reach it on a modern Android.
+        Log.d(TAG, message)
         val crashDir = dir ?: return
         runCatching {
             val file = File(crashDir, "actions.log")
