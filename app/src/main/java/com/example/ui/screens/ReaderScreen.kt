@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import com.example.util.CrashLog
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -137,10 +138,13 @@ fun ReaderScreen(
 
     // Reading by scrolling is reading too: the highlighted sentence, and the Arabic under it, follow
     // the page without him tapping a line. While the audio plays the player owns the highlight.
+    // True while our own scroll is moving the page. The page's movement must not be read back as
+    // him reading somewhere else, or the two chase each other and the page never settles.
+    val autoScrolling = remember { mutableStateOf(false) }
     LaunchedEffect(chapter?.id) {
         snapshotFlow { listState.firstVisibleItemIndex }
             .distinctUntilChanged()
-            .collect { index -> onFollowReadingSentence(index) }
+            .collect { index -> if (!autoScrolling.value) onFollowReadingSentence(index) }
     }
 
     // Smooth auto-scroll to active sentence or sync target
@@ -163,15 +167,20 @@ fun ReaderScreen(
                 val quarter = (viewportHeight / 4).coerceAtLeast(0)
                 val fitsBelowOffset = targetInfo != null && targetInfo.size <= viewportHeight - quarter
                 try {
+                    autoScrolling.value = true
                     listState.animateScrollToItem(
                         index = scrollTargetIdx,
                         scrollOffset = if (fitsBelowOffset) -quarter else 0,
                     )
+                    // Let the list settle so the last few positions it reports are ours, not his.
+                    delay(150)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     // A scroll must never take the reader down with it.
                     CrashLog.crumb("auto-scroll failed at $scrollTargetIdx: ${e.message}")
+                } finally {
+                    autoScrolling.value = false
                 }
             }
         }
