@@ -2,12 +2,8 @@ package com.example.ui
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -40,7 +36,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -50,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.ChapterEntity
+import com.example.util.CrashLog
 import com.example.data.local.StoryEntity
 import com.example.ui.components.ChapterEditorSheet
 import com.example.ui.components.RenameStoryDialog
@@ -72,6 +68,11 @@ fun JyStoryApp(viewModel: JyStoryViewModel) {
     val playerState by viewModel.playerState.collectAsStateWithLifecycle()
     val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
     val readerState by viewModel.readerState.collectAsStateWithLifecycle()
+
+    // Records when the first screen is actually on the glass, for the same reason as above.
+    LaunchedEffect(Unit) {
+        CrashLog.crumb("first frame: ${android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()}ms")
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     var showAddChapterSheet by remember { mutableStateOf(false) }
@@ -149,17 +150,10 @@ fun JyStoryApp(viewModel: JyStoryViewModel) {
                         )
                     }
 
-                    val tabStateHolder = rememberSaveableStateHolder()
-                    AnimatedContent(
-                        targetState = currentTab,
-                        transitionSpec = {
-                            fadeIn(tween(180)) togetherWith fadeOut(tween(120))
-                        },
-                        modifier = Modifier.weight(1f).fillMaxSize(),
-                        label = "tab",
-                    ) { tab ->
-                    tabStateHolder.SaveableStateProvider(tab) {
-                    when (tab) {
+                    // Back to a plain swap: the cross-fade kept the outgoing screen composed too,
+                    // which is extra work at exactly the moment the phone is already busy.
+                    Box(modifier = Modifier.weight(1f)) {
+                    when (currentTab) {
                         AppTab.LIBRARY -> LibraryScreen(
                             stories = stories,
                             activeChapterId = readerState.chapter?.id,
@@ -232,7 +226,6 @@ fun JyStoryApp(viewModel: JyStoryViewModel) {
                             onUpdateMastery = viewModel::updateWordMastery,
                             onGoToLibrary = { viewModel.selectTab(AppTab.LIBRARY) },
                         )
-                    }
                     }
                     }
                 }

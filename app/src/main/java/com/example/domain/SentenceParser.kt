@@ -22,12 +22,16 @@ object SentenceParser {
     private val RAW_SENTENCE_REGEX = Regex("""[^.!?]+[.!?]+["”’')\]]*\s*|[^.!?]+$""")
     private val WORD_REGEX = Regex("""[A-Za-z0-9\u00C0-\uFFFF'’-]+""")
     private val PUNCT_PAUSE_REGEX = Regex("""[,;:]""")
+    private val NEWLINES_REGEX = Regex("""\n+""")
+    private val WHITESPACE_REGEX = Regex("""\s+""")
+    private val CARRIAGE_RETURN_REGEX = Regex("\r")
 
     fun splitSentences(text: String, lineMode: Boolean): List<ParsedSentence> {
         val out = mutableListOf<ParsedSentence>()
-        val paragraphs = text.replace("\r", "").split(Regex("""\n+"""))
+        // These used to be built inside the loop, which compiled a fresh pattern per paragraph.
+        val paragraphs = CARRIAGE_RETURN_REGEX.replace(text, "").split(NEWLINES_REGEX)
         for (rawPar in paragraphs) {
-            val par = rawPar.replace(Regex("""\s+"""), " ").trim()
+            val par = WHITESPACE_REGEX.replace(rawPar, " ").trim()
             if (par.isEmpty()) continue
             if (lineMode) {
                 out.add(ParsedSentence(index = out.size, text = par, isNewParagraph = false))

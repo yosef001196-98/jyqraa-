@@ -48,7 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -92,7 +92,9 @@ fun AudioPlayerBar(
     val displayPos = if (isDragging) sliderDragMs else playerState.currentPositionMs.coerceIn(0L, duration.coerceAtLeast(1L))
 
     val pulseTransition = rememberInfiniteTransition(label = "play_pulse")
-    val pulseScale by pulseTransition.animateFloat(
+    // Kept as a State and read inside graphicsLayer below, so the pulse animates on the draw
+    // thread instead of recomposing the whole player bar sixty times a second.
+    val pulseScale = pulseTransition.animateFloat(
         initialValue = 1f,
         targetValue = 1.14f,
         animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
@@ -289,7 +291,11 @@ fun AudioPlayerBar(
                             Box(
                                 modifier = Modifier
                                     .size(56.dp)
-                                    .scale(pulseScale)
+                                    .graphicsLayer {
+                                        val s = pulseScale.value
+                                        scaleX = s
+                                        scaleY = s
+                                    }
                                     .clip(CircleShape)
                                     .background(SunYellow.copy(alpha = 0.35f)),
                             )

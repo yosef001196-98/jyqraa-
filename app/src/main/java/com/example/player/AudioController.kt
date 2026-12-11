@@ -220,7 +220,9 @@ class AudioController(private val context: Context) {
         tickerJob = scope.launch {
             while (isActive) {
                 syncStateFromPlayer()
-                delay(50L)
+                // Four updates a second is plenty for a seek bar and a sentence highlight, and
+                // every one of these wakes the whole screen to redraw. It used to be twenty.
+                delay(250L)
             }
         }
     }

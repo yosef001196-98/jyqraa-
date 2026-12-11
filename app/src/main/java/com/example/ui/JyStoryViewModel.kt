@@ -115,10 +115,9 @@ class JyStoryViewModel(
     val shareEvents: SharedFlow<ShareExportPayload> = _shareEvents.asSharedFlow()
 
     private var sleepTimerJob: Job? = null
-    private var cachedParsedKey: String? = null
-    private var cachedParsedChapter: Triple<List<ParsedSentence>, List<Long>, Int>? = null
     private var shadowingJob: Job? = null
     private var lastSavedProgressAt = 0L
+    private var timingsDurationMs = 0L
     private var lastTrackedMinuteAt = System.currentTimeMillis()
     private var lastShadowedSentenceIdx = -1
 
@@ -153,14 +152,26 @@ class JyStoryViewModel(
                 val chapter = state.chapter ?: return@collect
 
                 val durationMs = if (player.durationMs > 0L) player.durationMs else chapter.durationMs
-                val timings = if (durationMs > 0L && state.timingsMs.isEmpty() && state.sentences.isNotEmpty()) {
-                    withContext(Dispatchers.Default) {
+                // The timeline is a mapping from audio time to sentence. If the duration it was
+                // built from is not the file's real duration, every sentence lands early or late
+                // by a growing amount, which is what "sometimes ahead, sometimes behind" is. The
+                // player's own duration is the truth, so rebuild the timeline when they disagree.
+                val durationChanged = player.durationMs > 0L &&
+                    timingsDurationMs > 0L &&
+                    kotlin.math.abs(player.durationMs - timingsDurationMs) > 500L
+                val timings = if (
+                    (durationMs > 0L && state.timingsMs.isEmpty() && state.sentences.isNotEmpty()) ||
+                    (durationChanged && state.sentences.isNotEmpty())
+                ) {
+                    val rebuilt = withContext(Dispatchers.Default) {
                         SentenceParser.computeSentenceTimingsMs(
                             sentences = state.sentences,
                             durationMs = durationMs,
                             syncedTimesMs = BackupSerializer.decodeTimesMap(chapter.syncedTimesJson),
                         )
                     }
+                    timingsDurationMs = durationMs
+                    rebuilt
                 } else {
                     state.timingsMs
                 }
@@ -292,21 +303,20 @@ class JyStoryViewModel(
         // It runs on a background thread so the reader opens without dropping frames, a failure
         // here is reported instead of taking the app down, and the result is remembered so
         // coming back to the same chapter is instant.
-        val cacheKey = chapter.id + "|" + chapter.text.length + "|" + chapter.durationMs + "|" +
-            (chapter.syncedTimesJson ?: "")
-        val parsed = cachedParsedChapter?.takeIf { cacheKey == cachedParsedKey }
-            ?: withContext(Dispatchers.Default) { parseChapter(chapter) }.also {
-                cachedParsedKey = cacheKey
-                cachedParsedChapter = it
-            }
+        val parseStartMs = android.os.SystemClock.elapsedRealtime()
+        val parsed = withContext(Dispatchers.Default) { parseChapter(chapter) }
         val sentences = parsed.first
         val timings = parsed.second
+        timingsDurationMs = chapter.durationMs
         val initialIdx = if (timings.isNotEmpty() && chapter.lastPositionMs > 0L) {
             SentenceParser.findSentenceIndexAt(timings, chapter.lastPositionMs)
         } else {
             -1
         }
-        CrashLog.crumb("open chapter ${chapter.id} sentences=${sentences.size} durationMs=${chapter.durationMs}")
+        CrashLog.crumb(
+            "open chapter ${chapter.id} sentences=${sentences.size} chars=${chapter.text.length} " +
+                "parsed in ${android.os.SystemClock.elapsedRealtime() - parseStartMs}ms",
+        )
 
         _readerState.value = ReaderUiState(
             story = story,
@@ -628,8 +638,6 @@ class JyStoryViewModel(
                     } else {
                         state.currentSentenceIndex
                     }
-                    cachedParsedChapter = null
-                    cachedParsedKey = null
                     _readerState.value = _readerState.value.copy(
                         chapter = updatedChapter,
                         timingsMs = newTimings,
