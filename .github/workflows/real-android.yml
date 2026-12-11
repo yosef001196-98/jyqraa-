@@ -90,11 +90,28 @@ jobs:
             ( cd /tmp/old-qraa && ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache )
             adb install -r /tmp/old-qraa/app/build/outputs/apk/debug/app-debug.apk
             adb shell am start -W -n com.aistudio.jystory.mkrvxn/.MainActivity
-            sleep 12
+            # The database appears the first time the old app touches it, which on a cold
+            # emulator can take a few seconds longer than the launch itself.
+            for attempt in 1 2 3 4 5 6; do
+              sleep 6
+              adb exec-out run-as com.aistudio.jystory.mkrvxn cat databases/jy_story.db > /tmp/v2.db 2>/dev/null || true
+              if head -c 15 /tmp/v2.db | grep -q "SQLite format"; then
+                echo "old database captured on attempt $attempt"
+                break
+              fi
+              echo "attempt $attempt: no usable database yet"
+              adb shell run-as com.aistudio.jystory.mkrvxn ls -l databases/ || true
+            done
             adb shell am force-stop com.aistudio.jystory.mkrvxn
-            adb exec-out run-as com.aistudio.jystory.mkrvxn cat databases/jy_story.db > /tmp/v2.db
             adb exec-out run-as com.aistudio.jystory.mkrvxn cat databases/jy_story.db-wal > /tmp/v2.db-wal || true
             adb exec-out run-as com.aistudio.jystory.mkrvxn cat databases/jy_story.db-shm > /tmp/v2.db-shm || true
+            if ! head -c 15 /tmp/v2.db | grep -q "SQLite format"; then
+              echo "the old app never produced a database; first bytes follow"
+              head -c 200 /tmp/v2.db | od -c | head -5
+              adb shell run-as com.aistudio.jystory.mkrvxn ls -l databases/ || true
+              adb logcat -d > logcat-old-app.txt || true
+              exit 1
+            fi
             python3 tools/seed_v2_for_migration.py /tmp/v2.db
             SEED_EXIT=$?
             adb push /tmp/v2.db /data/local/tmp/seed.db
@@ -144,5 +161,6 @@ jobs:
             app/build/outputs/androidTest-results/
             logcat.txt
             logcat-migration.txt
+            logcat-old-app.txt
           if-no-files-found: warn
           retention-days: 90
