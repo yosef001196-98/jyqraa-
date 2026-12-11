@@ -150,15 +150,38 @@ private const val AUTO_ALIGN_TIMEOUT_MS = 120_000L
  * starts with none: the same sentence text in another story is a different translation to show.
  */
 /**
- * The answered sentences, by the index the reader draws them at. The request is made by text and
- * the answer comes back keyed by text; this is where that becomes something the row can find.
+ * The sentences to ask for, each carrying the index it belongs to.
+ *
+ * The request goes out as texts and the answer comes back keyed by text, so the index has to travel
+ * with the request: looking the sentence up again afterwards to find its index is how the Arabic
+ * ended up attached to the wrong lines on a device.
  */
-internal fun indexesOf(answered: Map<String, String>, sentences: List<String>): Map<Int, String> {
+internal fun numbered(
+    currentIndex: Int,
+    sentences: List<String>,
+    known: Set<String>,
+    lookAhead: Int,
+): List<Pair<Int, String>> {
+    if (currentIndex !in sentences.indices) return emptyList()
+    val from = currentIndex.coerceAtLeast(0)
+    val until = (from + lookAhead).coerceAtMost(sentences.lastIndex)
+    val out = mutableListOf<Pair<Int, String>>()
+    for (i in from..until) {
+        val text = sentences[i].trim()
+        if (text.isEmpty() || text in known) continue
+        out += i to text
+    }
+    return out
+}
+
+/** The answers, by the index each sentence was asked for under. */
+internal fun answerByIndex(
+    asked: List<Pair<Int, String>>,
+    answered: Map<String, String>,
+): Map<Int, String> {
     if (answered.isEmpty()) return emptyMap()
     val out = mutableMapOf<Int, String>()
-    sentences.forEachIndexed { index, text ->
-        answered[text.trim()]?.let { out[index] = it }
-    }
+    asked.forEach { (index, text) -> answered[text]?.let { out[index] = it } }
     return out
 }
 
@@ -427,7 +450,7 @@ class JyStoryViewModel(
                     delay(600)
                     continue
                 }
-                val pending = SentenceTranslationPlan.pending(
+                val pending = numbered(
                     currentIndex = index,
                     sentences = sentences,
                     known = translatedSentences + _readerState.value.sentenceTranslations.keys
@@ -439,7 +462,7 @@ class JyStoryViewModel(
                     continue
                 }
                 val got = runCatching {
-                    repository.translateSentencesForReading(pending)
+                    repository.translateSentencesForReading(pending.map { it.second })
                 }.getOrDefault(emptyMap())
                 if (got.isEmpty()) {
                     failures++
@@ -449,7 +472,7 @@ class JyStoryViewModel(
                 }
                 failures = 0
                 translatedSentences += got.keys
-                val byIndex = indexesOf(got, sentences)
+                val byIndex = answerByIndex(pending, got)
                 _readerState.update { state ->
                     state.copy(sentenceTranslations = state.sentenceTranslations + byIndex)
                 }
@@ -479,11 +502,12 @@ class JyStoryViewModel(
         if (windowEnd <= translationWatermark && currentKnown) return
 
         val from = if (currentKnown) maxOf(currentIndex, translationWatermark + 1) else currentIndex
-        val pending = SentenceTranslationPlan.pending(
+        val known = translatedSentences + state.sentenceTranslations.keys
+            .mapNotNull { sentences.getOrNull(it) }
+        val pending = numbered(
             currentIndex = from,
             sentences = sentences,
-            known = translatedSentences + state.sentenceTranslations.keys
-                .mapNotNull { sentences.getOrNull(it) },
+            known = known,
             lookAhead = TRANSLATION_BATCH_SIZE - 1,
         )
         if (pending.isEmpty()) {
@@ -493,7 +517,9 @@ class JyStoryViewModel(
 
         CrashLog.crumb("translate asking idx=$from pending=${pending.size}")
         sentenceTranslationJob = viewModelScope.launch {
-            val got = runCatching { repository.translateSentencesForReading(pending) }.getOrDefault(emptyMap())
+            val got = runCatching {
+                repository.translateSentencesForReading(pending.map { it.second })
+            }.getOrDefault(emptyMap())
             if (got.isEmpty()) {
                 // Nothing came back and nothing was cached. Back off, but not for long: the first
                 // request of a session can fail on a bad connection, and waiting minutes for the
@@ -511,7 +537,7 @@ class JyStoryViewModel(
             translationWatermark = minOf(from + TRANSLATION_BATCH_SIZE - 1, sentences.lastIndex)
             // update, not value = copy: a player tick can land between the read and the write and
             // would otherwise put back a state without these translations in it.
-            val byIndex = indexesOf(got, sentences)
+            val byIndex = answerByIndex(pending, got)
             _readerState.update { state ->
                 state.copy(sentenceTranslations = state.sentenceTranslations + byIndex)
             }
