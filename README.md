@@ -12,6 +12,7 @@ An interactive offline-first English learning & audio-book reader for Android, b
   - **Sentence Repeat & Shadowing Pause**: Loop a single sentence or insert automatic 1.5s / 3s pauses after every sentence to practice speaking aloud.
   - **Pitch-Preserved Speed & Sleep Timer**: `0.5x`–`2.0x` playback with automatic Android audio-focus handling.
   - **Reading Themes**: Sky, Paper (Sepia), and Dark mode with customizable font size and Serif/Sans typography.
+- **Arabic Under Every Sentence**: the sentence he reaches is translated into Egyptian Arabic by itself, a few sentences ahead of him, cached on the phone and readable offline.
 - **Tap-to-Translate & Vocabulary Bank**:
   - Tap any word in a sentence for instant TTS pronunciation, phonetics, English definition, and Arabic translation (with offline cache).
   - Save words with their context sentence and export as Anki-ready `.txt`.

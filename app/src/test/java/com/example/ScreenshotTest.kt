@@ -165,7 +165,6 @@ class ScreenshotTest {
                 onChangeFontSize = {},
                 onSetThemeMode = {},
                 onSetUseSerif = {},
-                onExportSrt = {},
             )
         }
     }

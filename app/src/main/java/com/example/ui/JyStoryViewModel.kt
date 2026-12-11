@@ -1166,29 +1166,6 @@ class JyStoryViewModel(
             )
         }
     }
-
-    fun exportChapterSrt() {
-        val state = _readerState.value
-        val chapter = state.chapter ?: return
-        if (state.sentences.isEmpty() || state.timingsMs.isEmpty()) {
-            _toastEvents.tryEmit("Open a chapter with audio to export subtitles")
-            return
-        }
-        val srt = SubtitleAndPdfImporter.exportAsSrt(
-            sentences = state.sentences,
-            timingsMs = state.timingsMs,
-            totalDurationMs = playerState.value.durationMs.takeIf { it > 0L } ?: chapter.durationMs,
-        )
-        val safeName = chapter.name.replace(Regex("""[^A-Za-z0-9_-]+"""), "_").lowercase()
-        _shareEvents.tryEmit(
-            ShareExportPayload(
-                fileName = "${safeName.ifBlank { "chapter" }}.srt",
-                mimeType = "application/x-subrip",
-                content = srt,
-            ),
-        )
-    }
-
     fun exportLibraryBackup() {
         viewModelScope.launch {
             val json = repository.exportAllBackupJson()

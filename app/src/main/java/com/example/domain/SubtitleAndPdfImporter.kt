@@ -82,32 +82,6 @@ object SubtitleAndPdfImporter {
         }
     }
 
-    fun exportAsSrt(
-        sentences: List<ParsedSentence>,
-        timingsMs: List<Long>,
-        totalDurationMs: Long,
-    ): String {
-        if (sentences.isEmpty() || timingsMs.size != sentences.size) return ""
-        val sb = StringBuilder()
-        for (i in sentences.indices) {
-            val start = timingsMs[i]
-            val end = if (i + 1 < timingsMs.size) timingsMs[i + 1] else maxOf(start + 2000L, totalDurationMs)
-            sb.append(i + 1).append('\n')
-            sb.append(formatSrtTime(start)).append(" --> ").append(formatSrtTime(maxOf(start + 300L, end))).append('\n')
-            sb.append(sentences[i].text).append("\n\n")
-        }
-        return sb.toString()
-    }
-
-    private fun formatSrtTime(ms: Long): String {
-        val safe = ms.coerceAtLeast(0L)
-        val hours = safe / 3_600_000L
-        val mins = (safe % 3_600_000L) / 60_000L
-        val secs = (safe % 60_000L) / 1_000L
-        val millis = safe % 1_000L
-        return String.format(Locale.US, "%02d:%02d:%02d,%03d", hours, mins, secs, millis)
-    }
-
     suspend fun importTextDocument(context: Context, uri: Uri): Result<ImportedTextResult> =
         withContext(Dispatchers.IO) {
             runCatching {

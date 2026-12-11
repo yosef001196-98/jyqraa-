@@ -222,7 +222,6 @@ fun JyStoryApp(viewModel: JyStoryViewModel) {
                             onChangeFontSize = viewModel::changeFontSize,
                             onSetThemeMode = viewModel::setThemeMode,
                             onSetUseSerif = viewModel::setUseSerifFont,
-                            onExportSrt = viewModel::exportChapterSrt,
                         )
 
                         AppTab.LEARN -> LearnScreen(

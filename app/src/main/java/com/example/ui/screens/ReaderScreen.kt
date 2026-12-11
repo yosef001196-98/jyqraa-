@@ -27,7 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.Sync
@@ -38,7 +37,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,7 +44,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -119,7 +116,6 @@ fun ReaderScreen(
     onChangeFontSize: (Int) -> Unit,
     onSetThemeMode: (ReaderThemeMode) -> Unit,
     onSetUseSerif: (Boolean) -> Unit,
-    onExportSrt: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val jyColors = LocalJyColors.current
@@ -356,20 +352,6 @@ fun ReaderScreen(
                             }
                         }
 
-                        if (readerState.timingsMs.isNotEmpty()) {
-                            HorizontalDivider()
-                            TextButton(
-                                onClick = {
-                                    showAppearanceMenu = false
-                                    onExportSrt()
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Export Subtitles (.srt)")
-                            }
-                        }
                     }
                 }
             }
