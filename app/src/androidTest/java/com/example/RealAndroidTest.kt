@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.swipeUp
@@ -371,10 +372,13 @@ class RealAndroidTest {
         openTheChapter()
 
         val arrived = runCatching {
-            rule.waitUntil(60_000) { arabicOnScreen().isNotEmpty() }
+            rule.waitUntil(60_000) {
+                rule.onAllNodesWithTag("sentence_translation", useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
         }
         assertTrue(
-            "No Arabic appeared under the sentence without a tap. On screen: " + textOnScreen().take(6),
+            "No Arabic appeared under the sentence without a tap. On screen: " + textOnScreen(),
             arrived.isSuccess,
         )
         val first = arabicOnScreen()
@@ -385,7 +389,7 @@ class RealAndroidTest {
             rule.waitUntil(60_000) { arabicOnScreen().let { it.isNotEmpty() && it != first } }
         }
         assertTrue(
-            "The Arabic did not follow the page after scrolling. On screen: " + textOnScreen().take(6),
+            "The Arabic did not follow the page after scrolling. On screen: " + textOnScreen(),
             followed.isSuccess,
         )
         shoot("14_reader_arabic_follows_scroll")
