@@ -341,11 +341,24 @@ class RealAndroidTest {
         texts != null && texts.any { line -> line.text.any { ch -> ch in '\u0600'..'\u06FF' } }
     }
 
+    /** The Arabic Compose is showing right now. Read unmerged: the sentence row is clickable, and a
+     *  clickable row merges its children, which hides the translation from the merged tree. */
     private fun arabicOnScreen(): List<String> =
-        rule.onAllNodes(arabicText).fetchSemanticsNodes().mapNotNull { node ->
+        rule.onAllNodes(arabicText, useUnmergedTree = true).fetchSemanticsNodes().mapNotNull { node ->
             node.config.getOrNull(SemanticsProperties.Text)
                 ?.map { it.text }
                 ?.firstOrNull { text -> text.any { ch -> ch in '\u0600'..'\u06FF' } }
+        }
+
+    /** Every line of text on screen, so a failure says what was there instead of just "no". */
+    private fun textOnScreen(): List<String> =
+        rule.onAllNodes(
+            SemanticsMatcher("any text") { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.isNotEmpty() == true
+            },
+            useUnmergedTree = true,
+        ).fetchSemanticsNodes().flatMap { node ->
+            node.config.getOrNull(SemanticsProperties.Text)?.map { it.text }.orEmpty()
         }
 
     /**
@@ -357,15 +370,24 @@ class RealAndroidTest {
         seedChapter(text = longChapterText)
         openTheChapter()
 
-        rule.waitUntil(60_000) { arabicOnScreen().isNotEmpty() }
+        val arrived = runCatching {
+            rule.waitUntil(60_000) { arabicOnScreen().isNotEmpty() }
+        }
+        assertTrue(
+            "No Arabic appeared under the sentence without a tap. On screen: " + textOnScreen().take(6),
+            arrived.isSuccess,
+        )
         val first = arabicOnScreen()
-        assertTrue("No Arabic appeared under the sentence without a tap", first.isNotEmpty())
         shoot("13_reader_arabic_automatic")
 
         rule.onRoot().performTouchInput { swipeUp() }
-        rule.waitUntil(60_000) { arabicOnScreen().let { it.isNotEmpty() && it != first } }
-        val afterScroll = arabicOnScreen()
-        assertTrue("The Arabic did not follow the page after scrolling", afterScroll != first)
+        val followed = runCatching {
+            rule.waitUntil(60_000) { arabicOnScreen().let { it.isNotEmpty() && it != first } }
+        }
+        assertTrue(
+            "The Arabic did not follow the page after scrolling. On screen: " + textOnScreen().take(6),
+            followed.isSuccess,
+        )
         shoot("14_reader_arabic_follows_scroll")
     }
 }

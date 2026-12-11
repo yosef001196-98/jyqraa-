@@ -465,6 +465,7 @@ class JyStoryViewModel(
                 return@launch
             }
             translationFailures = 0
+            CrashLog.crumb("translate idx=$currentIndex got=${got.size} of ${pending.size}")
             translatedSentences += got.keys
             translationWatermark = minOf(from + TRANSLATION_BATCH_SIZE - 1, sentences.lastIndex)
             // update, not value = copy: a player tick can land between the read and the write and
