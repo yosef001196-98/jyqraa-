@@ -44,7 +44,7 @@ jobs:
         shell: bash
         run: |
           for attempt in 1 2 3; do
-            if ./gradlew :app:testDebugUnitTest --tests 'com.example.ScreenshotTest' --no-daemon --no-configuration-cache --stacktrace; then
+            if ./gradlew :app:testDebugUnitTest --tests 'com.example.ScreenshotTest' --tests 'com.example.IconTest' --no-daemon --no-configuration-cache --stacktrace; then
               exit 0
             fi
             echo "render attempt $attempt failed, retrying"
