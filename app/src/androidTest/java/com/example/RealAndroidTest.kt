@@ -377,8 +377,15 @@ class RealAndroidTest {
                     .fetchSemanticsNodes().isNotEmpty()
             }
         }
+        // The same view model the screen is drawn from, so a failure can say what it actually held.
+        val viewModel = androidx.lifecycle.ViewModelProvider(rule.activity)[
+            com.example.ui.JyStoryViewModel::class.java
+        ]
+        val state = viewModel.readerState.value
         assertTrue(
-            "No Arabic appeared under the sentence without a tap. On screen: " + textOnScreen(),
+            "No Arabic appeared under the sentence without a tap. " +
+                "idx=${state.currentSentenceIndex} sentences=${state.sentences.size} " +
+                "translations=${state.sentenceTranslations} onScreen=${textOnScreen()}",
             arrived.isSuccess,
         )
         val first = arabicOnScreen()
